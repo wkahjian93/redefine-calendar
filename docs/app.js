@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '90';
+  var APP_VERSION = '91';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -3054,33 +3054,78 @@
     document.querySelectorAll('.grid').forEach(function (g) { g.className = g.className.replace(/\bz\d\b/, 'z' + z); });
     if (anchor) $scroll.scrollTop += anchor.getBoundingClientRect().top - before;   // keep the pinched day where the fingers are
   }
+  /* Smooth pinch: the days follow the fingers frame by frame (a CSS height variable, no steps), the content style
+     (dots / bars / details / expanded) cross-fades when the size passes a level, and on release it glides to the nearest level. */
+  function levelHeights(grid) {   // the day height of each level on this screen size, read from the stylesheet
+    var cell = grid.querySelector('.gd'), cls = grid.className, out = [];
+    for (var z = 0; z <= ZOOM_MAX; z++) { grid.className = cls.replace(/\bz\d\b/, 'z' + z).replace(/\bpinching\b/, '') + ' measuring'; out.push(parseFloat(getComputedStyle(cell).minHeight) || 74); }   // no animation while measuring
+    grid.className = cls + ' measuring'; void cell.offsetHeight; grid.classList.remove('measuring'); return out;
+  }
+  function nearestLv(H, h) { var best = 0; for (var z = 1; z <= ZOOM_MAX; z++) if (Math.abs(H[z] - h) < Math.abs(H[best] - h)) best = z; return best; }
+  function zoomStart(grid, x, y) {
+    if (PZ && PZ.settle) { cancelAnimationFrame(PZ.settle); PZ.settle = 0; }
+    var el = document.elementFromPoint(x, y), anchor = el && el.closest ? el.closest('.gd') : null, H = levelHeights(grid), z = zoomLv();
+    var h0 = PZ && PZ.grid === grid && PZ.h ? PZ.h : H[z];
+    grid.style.setProperty('--ph', h0 + 'px'); grid.classList.add('pinching'); grid.classList.remove('settling');
+    PZ = {grid: grid, H: H, h0: h0, h: h0, z: z, anchor: anchor, ay: anchor ? y - anchor.getBoundingClientRect().top : 0, y: y, r: 1, raf: 0};
+  }
+  function zoomFrame() {   // one screen refresh: size, content level, keep the pinched day under the fingers
+    if (!PZ) return; PZ.raf = 0;
+    var H = PZ.H, lo = H[0], hi = H[ZOOM_MAX], h = PZ.h0 * PZ.r;
+    if (h < lo) h = lo - (lo - h) * 0.25; if (h > hi) h = hi + (h - hi) * 0.25;   // soft rubber band past the ends
+    PZ.h = Math.max(lo * 0.8, Math.min(hi * 1.15, h));
+    PZ.grid.style.setProperty('--ph', PZ.h.toFixed(1) + 'px');
+    var z = nearestLv(H, PZ.h);
+    if (z !== PZ.z) {
+      PZ.z = z; PZ.grid.className = PZ.grid.className.replace(/\bz\d\b/, 'z' + z);
+      PZ.grid.classList.remove('zfade'); void PZ.grid.offsetWidth; PZ.grid.classList.add('zfade');
+      if (navigator.vibrate) try { navigator.vibrate(6); } catch (x) {}
+    }
+    if (PZ.anchor) { var t = PZ.anchor.getBoundingClientRect().top; $scroll.scrollTop += t - (PZ.y - PZ.ay); }
+  }
+  function zoomTo(r, y) { if (!PZ) return; PZ.r = r; if (y != null) PZ.y = y; if (!PZ.raf) PZ.raf = requestAnimationFrame(zoomFrame); }
+  function zoomEnd() {   // glide to the nearest level, then hand the size back to the stylesheet
+    if (!PZ) return; var P0 = PZ; if (P0.raf) { cancelAnimationFrame(P0.raf); P0.raf = 0; zoomFrame(); }
+    var z = nearestLv(P0.H, P0.h), from = P0.h, to = P0.H[z], t0 = performance.now(), D = 260, g = P0.grid;
+    LS.set('zoom', z); if (z !== P0.z) { P0.z = z; g.className = g.className.replace(/\bz\d\b/, 'z' + z); }
+    var step = function (now) {
+      var k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3), h = from + (to - from) * e;   // ease-out, like the iPhone
+      g.style.setProperty('--ph', h.toFixed(1) + 'px');
+      if (P0.anchor) { var t = P0.anchor.getBoundingClientRect().top; $scroll.scrollTop += t - (P0.y - P0.ay); }
+      if (k < 1 && PZ === P0) { P0.settle = requestAnimationFrame(step); return; }
+      if (PZ === P0) PZ = null;
+      g.classList.remove('pinching', 'zfade'); g.style.removeProperty('--ph');
+      document.querySelectorAll('.grid').forEach(function (x) { if (x !== g) x.className = x.className.replace(/\bz\d\b/, 'z' + z); });
+    };
+    P0.settle = requestAnimationFrame(step);
+  }
   function pinchDist(ev) { var a = ev.touches[0], b = ev.touches[1]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); }
   document.addEventListener('touchstart', function (ev) {
     if (ev.touches.length !== 2 || S.view !== 'month' || route().replace(/^[/]+/, '') || !ev.target.closest || !ev.target.closest('.grid')) return;
     if (sw0 && sw0.mode === 'h') { pgSet(0, true); setTimeout(function () { PG.drag = false; }, 260); }
     sw0 = null;
-    var mx = (ev.touches[0].clientX + ev.touches[1].clientX) / 2, my = (ev.touches[0].clientY + ev.touches[1].clientY) / 2, el = document.elementFromPoint(mx, my);
-    PZ = {d0: pinchDist(ev), z0: zoomLv(), z: zoomLv(), anchor: el && el.closest ? el.closest('.gd') : null};
+    var mx = (ev.touches[0].clientX + ev.touches[1].clientX) / 2, my = (ev.touches[0].clientY + ev.touches[1].clientY) / 2;
+    zoomStart(ev.target.closest('.grid'), mx, my); PZ.d0 = pinchDist(ev); PZ.touch = true;
   }, {passive: true});
   document.addEventListener('touchmove', function (ev) {
-    if (!PZ || ev.touches.length !== 2) return;
+    if (!PZ || !PZ.touch || ev.touches.length !== 2) return;
     ev.preventDefault();   // the app zooms its calendar, not the whole page
-    var r = pinchDist(ev) / Math.max(1, PZ.d0), step = r >= 1 ? Math.floor(Math.log(r) / Math.log(1.32)) : -Math.floor(Math.log(1 / r) / Math.log(1.32));
-    var z = Math.max(0, Math.min(ZOOM_MAX, PZ.z0 + step));
-    if (z !== PZ.z) { PZ.z = z; setZoomClass(z, PZ.anchor); if (navigator.vibrate) try { navigator.vibrate(8); } catch (x) {} }
+    zoomTo(pinchDist(ev) / Math.max(1, PZ.d0), (ev.touches[0].clientY + ev.touches[1].clientY) / 2);
   }, {passive: false});
-  function pinchEnd(ev) { if (!PZ || (ev.touches && ev.touches.length >= 2)) return; var z = PZ.z; PZ = null; LS.set('zoom', z); }
+  function pinchEnd(ev) { if (!PZ || !PZ.touch || (ev.touches && ev.touches.length >= 2)) return; PZ.touch = false; zoomEnd(); }
   document.addEventListener('touchend', pinchEnd, {passive: true});
   document.addEventListener('touchcancel', pinchEnd, {passive: true});
   ['gesturestart', 'gesturechange'].forEach(function (n) { document.addEventListener(n, function (ev) { if (ev.target && ev.target.closest && ev.target.closest('.grid')) ev.preventDefault(); }, {passive: false}); });   // iPhone Safari: no page zoom on the calendar
-  // computer: trackpad pinch (or Ctrl + mouse wheel) on the Month view
-  var wheelAcc = 0, wheelT = 0;
+  // computer: trackpad pinch (or Ctrl + mouse wheel) on the Month view, also smooth; glides to a level when the fingers stop
+  var wheelT = 0;
   document.addEventListener('wheel', function (ev) {
     if (!ev.ctrlKey || S.view !== 'month' || !ev.target.closest || !ev.target.closest('.grid')) return;
-    ev.preventDefault(); if (Date.now() - wheelT > 400) wheelAcc = 0; wheelT = Date.now(); wheelAcc -= ev.deltaY;
-    if (Math.abs(wheelAcc) < 40) return;
-    var z = Math.max(0, Math.min(ZOOM_MAX, zoomLv() + (wheelAcc > 0 ? 1 : -1))); wheelAcc = 0;
-    if (z !== zoomLv()) { LS.set('zoom', z); var el = document.elementFromPoint(ev.clientX, ev.clientY); setZoomClass(z, el && el.closest ? el.closest('.gd') : null); }
+    ev.preventDefault();
+    var g = ev.target.closest('.grid');
+    if (!PZ || PZ.grid !== g || PZ.touch || PZ.settle) { zoomStart(g, ev.clientX, ev.clientY); PZ.wr = 1; }
+    var d = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+    PZ.wr = Math.max(0.3, Math.min(4, PZ.wr * Math.exp(-d / 220))); zoomTo(PZ.wr, ev.clientY);
+    clearTimeout(wheelT); wheelT = setTimeout(function () { if (PZ && !PZ.touch) zoomEnd(); }, 160);
   }, {passive: false});
   document.addEventListener('touchcancel', swipeEnd, {passive: true});
   window.addEventListener('hashchange', function () { closeModal(); render(); });
