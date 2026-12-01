@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '93';
+  var APP_VERSION = '94';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -147,6 +147,27 @@
     }
     if (r.whole.length) h += '<p class="fc-sub">All day that day</p><ul>' + r.whole.map(function (o) { return '<li>' + esc(T(o.x.type).emoji + ' ' + o.x.title) + (o.soft ? ' <i>(not answered yet)</i>' : '') + '</li>'; }).join('') + '</ul>';
     return h + '<button class="link" data-act="goto-day" data-k="' + dayKey(s) + '">📅 See my whole day (' + r.day.length + ' event' + (r.day.length === 1 ? '' : 's') + ')</button><p class="tiny muted">Checked against your own calendar on this phone.</p></div>';
+  }
+  /* Invitation at a glance: who invited me, the DAY of the week, the date, the time and whether I am free, all in big
+     type so it can be read in one look (owner's request). Used on Invitations, the event page and unanswered team events. */
+  function inviteHero(e, teamEv) {
+    var o = mem(e.ownerId), s = sMs(e), k = dayKey(s), p = P(keyMs(k)), today = dayKey(Date.now());
+    var days = Math.round((keyMs(k) - keyMs(today)) / DAY);
+    var rel = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days > 1 && days < 7 ? 'In ' + days + ' days' : days >= 7 && days < 14 ? 'Next week' : days >= 14 ? 'In ' + Math.round(days / 7) + ' weeks' : '';
+    var r = eMs(e) > Date.now() && e.out !== 'cancel' ? freeCheck(e) : null;
+    var verdict = !r ? '' : r.level === 'busy' ? ['busy', '❌ NOT FREE', 'Clashes with ' + r.clash.length + ' of your events']
+      : r.level === 'maybe' ? ['maybe', '⚠️ MAYBE', 'Overlaps something not answered yet']
+      : r.level === 'tight' ? ['tight', '⚠️ FREE, BUT TIGHT', 'Something within 1 hour before or after']
+      : r.level === 'info' ? ['info', 'ℹ️ ALL DAY', r.day.length + ' other event' + (r.day.length === 1 ? '' : 's') + ' that day']
+      : ['free', '✅ YOU ARE FREE', 'Nothing at that time'];
+    return '<div class="ihero">' +
+      '<div class="ih-from">' + avatar(o, 'md') + '<div><b>' + esc(shortName(o)) + '</b><span>' + (teamEv ? 'team event · are you going?' : 'invited you') + '</span></div></div>' +
+      '<div class="ih-when"><div class="ih-day">' + WEEKDAY[p.w] + (rel ? ' <em>' + rel + '</em>' : '') + '</div>' +
+      '<div class="ih-date">' + p.d + ' ' + MONTH[p.m] + ' ' + p.y + '</div>' +
+      '<div class="ih-time">' + (e.allDay ? 'All day' : esc(hm(s)) + ' – ' + esc(hm(eMs(e)))) + '</div></div>' +
+      '<div class="ih-what">' + esc(T(e.type).emoji + ' ' + e.title) + (e.place ? '<span>📍 ' + esc(e.place) + '</span>' : '') + '</div>' +
+      (verdict ? '<div class="ih-free ' + verdict[0] + '"><b>' + verdict[1] + '</b><span>' + esc(verdict[2]) + '</span></div>' : '') +
+      '</div>';
   }
   function isWork(e) { var t = e.type || e.t; return !!(C.TYPES[t] && C.TYPES[t].work); }
   function needsConfirm(e) { return !e.occ && !e.bday && C.creditId(e) === me().id && !e.busy && isWork(e) && !e.out && eMs(e) <= Date.now(); }
@@ -1745,8 +1766,8 @@
     var head = '';
     if (mineInv && open) head = a[my] === 'yes' ? '<p class="ok-t">✅ You accepted.</p><button class="link" data-act="invite" data-id="' + e.id + '" data-v="no">Can\'t make it after all? Reject</button>'
       : a[my] === 'no' ? '<p class="muted">❌ You rejected this. It is hidden from your calendar.</p><button class="link" data-act="invite" data-id="' + e.id + '" data-v="yes">Accept after all</button>'
-      : '<p><b>' + esc(shortName(mem(e.ownerId))) + '</b> invited you.</p>' + freeCheckHtml(e) + '<div class="outs"><button class="out" data-act="invite" data-id="' + e.id + '" data-v="yes">✅ Accept</button><button class="out grey" data-act="invite" data-id="' + e.id + '" data-v="no">❌ Reject</button></div>';
-    return '<div class="card attend"><h4>Invited</h4>' + head + '<div class="alist">' + (e.with || []).map(who).join('') + '</div><p class="tiny muted">✅ accepted · ⏳ not answered yet · ❌ rejected. Everyone still on the event can comment and gets comment pop-ups.</p></div>';
+      : inviteHero(e) + freeCheckHtml(e) + '<div class="outs"><button class="out" data-act="invite" data-id="' + e.id + '" data-v="yes">✅ Accept</button><button class="out grey" data-act="invite" data-id="' + e.id + '" data-v="no">❌ Reject</button></div>';
+    return '<div class="card attend' + (mineInv && open && !a[my] ? ' invcard' : '') + '"><h4>Invited</h4>' + head + '<div class="alist">' + (e.with || []).map(who).join('') + '</div><p class="tiny muted">✅ accepted · ⏳ not answered yet · ❌ rejected. Everyone still on the event can comment and gets comment pop-ups.</p></div>';
   }
   function upcomingTeam() { var now = Date.now(); return events().filter(function (e) { return e.all && eMs(e) > now && e.out !== 'cancel'; }).sort(function (x, y) { return sMs(x) - sMs(y); }); }
   function teamToAnswer() { var my = me().id; return upcomingTeam().filter(function (e) { return e.ownerId !== my && !ansOf(e)[my]; }).length; }
@@ -1894,7 +1915,7 @@
     var list = myInvites();
     return topbar('Invitations', {back: '#/'}) + '<main>' + (list.length ? list.map(function (e) {
       var o = mem(e.ownerId);
-      return '<div class="card cf" style="' + evStyle(e) + '"><a href="#/e/' + e.id + '"><b>' + esc(T(e.type).emoji + ' ' + e.title) + '</b><small class="muted">' + esc(dayLabel(dayKey(sMs(e)))) + ' · ' + esc(evTime(e)) + (e.place ? ' · ' + esc(e.place) : '') + '<br>from ' + esc(o.name) + '</small></a>' + freeCheckHtml(e) + '<div class="outs"><button class="out" data-act="invite" data-id="' + e.id + '" data-v="yes">✅ Accept</button><button class="out grey" data-act="invite" data-id="' + e.id + '" data-v="no">❌ Reject</button></div></div>';
+      return '<div class="card cf invcard" style="' + evStyle(e) + '"><a href="#/e/' + e.id + '">' + inviteHero(e) + '</a>' + freeCheckHtml(e) + '<div class="outs"><button class="out" data-act="invite" data-id="' + e.id + '" data-v="yes">✅ Accept</button><button class="out grey" data-act="invite" data-id="' + e.id + '" data-v="no">❌ Reject</button></div></div>';
     }).join('') : '<p class="empty">No invitations waiting. 👍</p>') + '</main>' + tabs('cal');
   }
   /* whole-team event: Going / Can't go / No reply, with names */
@@ -1945,7 +1966,7 @@
     var at = attendOf(e), mine = myAnswer(e), open = eMs(e) > Date.now() && e.out !== 'cancel';
     var names = function (ids) { return ids.length ? ids.map(function (id) { return '<span class="who">' + avatar(mem(id), 'xs') + esc(id === me().id ? 'Me' : shortName(mem(id))) + '</span>'; }).join('') : '<span class="muted tiny">nobody</span>'; };
     return '<div class="card attend"><h4>Attendance</h4>' +
-      (open && !mine && e.ownerId !== me().id ? freeCheckHtml(e) : '') +
+      (open && !mine && e.ownerId !== me().id ? '<div class="invcard">' + inviteHero(e, true) + freeCheckHtml(e) + '</div>' : '') +
       (open ? '<div class="outs"><button class="out' + (mine === 'yes' ? ' on' : '') + '" data-act="rsvp" data-id="' + e.id + '" data-v="' + (mine === 'yes' ? '' : 'yes') + '">✅ Going</button><button class="out grey' + (mine === 'no' ? ' on' : '') + '" data-act="rsvp" data-id="' + e.id + '" data-v="' + (mine === 'no' ? '' : 'no') + '">❌ Can\'t go</button></div>' + (!mine ? '<p class="tiny warn-t">You haven\'t answered yet.</p>' : '') : '') +
       '<div class="alist"><b>✅ Going (' + at.yes.length + ')</b>' + names(at.yes) + '</div>' +
       '<div class="alist"><b>❌ Can\'t go (' + at.no.length + ')</b>' + names(at.no) + '</div>' +

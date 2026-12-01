@@ -775,3 +775,26 @@ button.confirm-bar { width: 100%; font: inherit; text-align: left; cursor: point
 @media (prefers-color-scheme: dark) { .hol, .hol-t { color: #F5B66B; } .hol.ph { color: #FF8A8E; } }
 /* WhatsApp buttons: a deeper WhatsApp green so the white words read clearly (the bright #25D366 was too pale behind white) */
 .btn.wa, .btn.wa.primary { background: #168A4A; border-color: #168A4A; color: #fff; }
+
+/* Invitation at a glance (v94): big who / day / date / time / free */
+.ihero { margin: 2px 0 10px; }
+.ih-from { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ih-from > div b { display: block; font-size: 19px; line-height: 1.2; } .ih-from > div span { display: block; font-size: 15px; color: var(--muted); }
+.ih-when { background: var(--soft); border-radius: 14px; padding: 12px 14px; text-align: center; }
+.ih-day { font-size: 28px; font-weight: 800; line-height: 1.15; color: var(--coral); text-transform: uppercase; letter-spacing: .5px; }
+.ih-day em { display: block; font-style: normal; font-size: 15px; font-weight: 700; color: var(--text); text-transform: none; letter-spacing: 0; opacity: .8; }
+.ih-date { font-size: 20px; font-weight: 700; margin-top: 2px; }
+.ih-time { font-size: 26px; font-weight: 800; margin-top: 4px; }
+.ih-what { font-size: 18px; font-weight: 700; margin: 12px 2px 0; overflow-wrap: anywhere; } .ih-what span { display: block; font-size: 15px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+.ih-free { margin-top: 12px; border-radius: 14px; padding: 12px 14px; text-align: center; border: 2px solid; }
+.ih-free b { display: block; font-size: 22px; font-weight: 800; letter-spacing: .3px; } .ih-free span { display: block; font-size: 14px; margin-top: 2px; }
+.ih-free.free { background: #E7F7EE; border-color: #1f9d55; color: #0E5A30; }
+.ih-free.tight, .ih-free.maybe { background: #FFF3DC; border-color: #D98A00; color: #6B4300; }
+.ih-free.busy { background: #FDECEC; border-color: #C53030; color: #7A1616; }
+.ih-free.info { background: #EEF2FF; border-color: #4C6FD6; color: #1E3A8A; }
+@media (prefers-color-scheme: dark) {
+  .ih-free.free { background: #12341F; color: #B7F0CB; } .ih-free.tight, .ih-free.maybe { background: #3A2E12; color: #FCE3A6; }
+  .ih-free.busy { background: #3D1818; color: #FFC9C9; } .ih-free.info { background: #1C2547; color: #C9D6FF; }
+}
+.invcard .freechk .fc-head { display: none; }   /* the big verdict above already says it; the details stay */
+.invcard .outs .out { font-size: 17px; min-height: 52px; }
