@@ -848,8 +848,9 @@ var CORE = (function () {
     if (q.chipOrder != null) { var co = str(q.chipOrder, 1500); if (co && !/^[a-z0-9]+(,[a-z0-9]+)*$/.test(co)) fail('bad_request'); my.chipOrder = co; out.chipOrder = co; }   // my order of the people chips
     if (q.color != null) { var c = str(q.color, 7); if (!/^#[0-9A-Fa-f]{6}$/.test(c)) fail('bad_request'); my.color = c; out.color = c; }
     if (q.short != null) {
-      var sh = str(q.short, 12).replace(/\s+/g, ' ');
-      if (sh && !/^[\p{L}\p{N} .'&-]+$/u.test(sh)) fail('bad_short');
+      // up to 12 characters; an emoji counts as one and is never cut in half. Letters, numbers, Chinese and emoji.
+      var sh = Array.from(str(q.short).replace(/\s+/g, ' ')).slice(0, 12).join('').trim();
+      if (sh && (!/^[\p{L}\p{N}\p{M} .'&\-‍️\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]+$/u.test(sh) || !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(sh))) fail('bad_short');
       var want = sh || defaultShort(my.name);   // clearing it goes back to the suggested one, which must be free too
       if (rows.some(function (m) { return m.id !== my.id && String(m.active) !== 'false' && normName(shortOf(m)) === normName(want); })) fail('short_taken');
       my.short = sh; out.short = shortOf(my);

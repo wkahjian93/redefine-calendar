@@ -747,6 +747,21 @@ function fresh() {
 }
 
 /* the app checks docs/version.json to update itself: it must match APP_VERSION in docs/app.js */
+/* ---------- short names may have emoji ---------- */
+{
+  const {h, join} = fresh();
+  const a = join('Emoji Person'), b = join('Other Person');
+  ok(h({op: 'profile', token: a.token, short: 'KJ 😎'}).short === 'KJ 😎', 'short name with an emoji is saved');
+  ok(h({op: 'profile', token: a.token, short: '👨‍👩‍👧 Fam'}).short === '👨‍👩‍👧 Fam', 'family emoji (joined) is accepted');
+  ok(h({op: 'profile', token: a.token, short: '小明🌟'}).short === '小明🌟', 'Chinese + emoji is accepted');
+  const long = h({op: 'profile', token: a.token, short: 'ABCDEFGHIJK😎😎'}).short;
+  ok(Array.from(long).length === 12 && long.endsWith('😎'), 'cut at 12 characters without breaking an emoji');
+  throws(() => h({op: 'profile', token: a.token, short: '<b>x</b>'}), 'bad_short', 'odd symbols still refused');
+  throws(() => h({op: 'profile', token: a.token, short: '...'}), 'bad_short', 'needs at least one letter, number or emoji');
+  h({op: 'profile', token: a.token, short: 'Rex 🔥'});
+  throws(() => h({op: 'profile', token: b.token, short: 'rex 🔥'}), 'short_taken', 'same short name with emoji is still unique');
+}
+
 /* ---------- units: GM sees the group, a UM sees their own unit ---------- */
 {
   const {s, h, join} = fresh();

@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '91';
+  var APP_VERSION = '92';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -78,7 +78,7 @@
   var GROUP_COLOR = {g: '#22A049', y: '#F2C200', o: '#F08A24', b: '#3B82F6', r: '#E5484D'};
   function evGroup(e) { return GROUP[e.type || e.t] || 'b'; }
   function evColor(e) { if (e.bday) return '#EC4899'; if (e.busy) return '#9CA3AF'; if (e.all) return '#000000'; return GROUP_COLOR[evGroup(e)]; }
-  function evStyle(e) { return '--c:' + evColor(e) + (!e.busy && !e.all && evGroup(e) === 'y' ? ';--fg:#1F2937' : ''); }
+  function evStyle(e) { return '--c:' + evColor(e) + (!e.busy && !e.all && !e.bday && (evGroup(e) === 'y' || evGroup(e) === 'o') ? ';--fg:#1F2937' : ''); }
   function legend() { return '<div class="legend"><span><b class="ph-dot">8</b>Public holiday</span><span><i class="sch-dot"></i>School holiday</span><span><i style="background:#EC4899"></i>Birthday</span><span><i style="background:#22A049"></i>Sales</span><span><i style="background:#F2C200"></i>Client & admin</span><span><i style="background:#F08A24"></i>Recruit</span><span><i style="background:#3B82F6"></i>Meeting / learning</span><span><i style="background:#E5484D"></i>Personal</span></div>'; }
   /* portraits: downloaded only when a member's photo version changes, kept on the phone */
   var photoCache = LS.get('photos', {});
@@ -89,7 +89,7 @@
     api('photos', {ids: need}).then(function (j) { Object.keys(j.photos || {}).forEach(function (id) { photoCache[id] = j.photos[id]; }); try { LS.set('photos', photoCache); } catch (x) {} render(); }, function () {});
   }
   function avatar(m, size) {
-    var ph = photoOf(m); if (ph) return '<img class="av' + (size ? ' av-' + size : '') + ' photo" src="data:image/jpeg;base64,' + ph + '" alt="' + esc(shortName(m)) + '">'; var sh = shortName(m), t = sh.length <= 3 ? sh.toUpperCase() : initials(sh); return '<span class="av' + (size ? ' av-' + size : '') + '" style="background:' + esc(m.color || '#999') + '">' + esc(t) + '</span>'; }
+    var ph = photoOf(m); if (ph) return '<img class="av' + (size ? ' av-' + size : '') + ' photo" src="data:image/jpeg;base64,' + ph + '" alt="' + esc(shortName(m)) + '">'; var sh = shortName(m), t = Array.from(sh).length <= 3 ? sh.toUpperCase() : initials(sh); return '<span class="av' + (size ? ' av-' + size : '') + '" style="background:' + esc(m.color || '#999') + '">' + esc(t) + '</span>'; }
   function T(type) { return C.TYPES[type] || {label: 'Event', emoji: '📌', work: 0}; }
   function evTitle(e) { return e.busy ? 'Busy' : (T(e.type).emoji + ' ' + e.title); }
   function evTime(e) { if (e.allDay) return 'All day'; return hm(sMs(e)) + ' – ' + hm(eMs(e)); }
@@ -250,7 +250,7 @@
     ai_unreadable: 'The AI reply was messy. Please try that photo again.', no_api_key: 'Photo reading is not set up on the server yet.',
     no_credit: 'The AI account has no credit left. Tell your leader.', rate_limited: 'AI is busy. Try again in a minute.', ai_unavailable: 'AI is not available right now.',
     bad_api_key: 'The AI key on the server is wrong.', too_long: 'An event can be at most 14 days.', leader_only: 'Only leaders can do that.', manager_only: 'Only a GM or UM can choose direct agents.', unit_taken: 'That agent is already in another manager’s unit. Ask the GM to move them.',
-    network: 'No connection. Check your internet.', busy: 'The server is busy right now. Please try again in a moment.', too_many: 'Too many events at once (max 300).', cannot_close: 'Only open / present / follow-up / closing can be closed.', bad_noc: 'NOC must be 1 to 50 cases.', plan_needed: 'Please type the plan name for each case.', mode_needed: 'Please pick M / Q / HY / Y for each case.', cases_needed: 'Add at least one case.', not_team_event: 'Attendance is only for whole-team events.', ended: 'This event has ended.', cancelled: 'This event was cancelled.', already_linked: 'One of you is already linked to someone else.', no_request: 'That request is no longer there.', not_linked: 'You are not linked.', short_taken: 'Someone already uses that short name. Try another.', bad_short: 'Use letters and numbers only.'
+    network: 'No connection. Check your internet.', busy: 'The server is busy right now. Please try again in a moment.', too_many: 'Too many events at once (max 300).', cannot_close: 'Only open / present / follow-up / closing can be closed.', bad_noc: 'NOC must be 1 to 50 cases.', plan_needed: 'Please type the plan name for each case.', mode_needed: 'Please pick M / Q / HY / Y for each case.', cases_needed: 'Add at least one case.', not_team_event: 'Attendance is only for whole-team events.', ended: 'This event has ended.', cancelled: 'This event was cancelled.', already_linked: 'One of you is already linked to someone else.', no_request: 'That request is no longer there.', not_linked: 'You are not linked.', short_taken: 'Someone already uses that short name. Try another.', bad_short: 'Use letters, numbers or emoji (up to 12).'
   };
   function errText(e) { return ERR[e && e.code] || ERR[e && e.message] || 'Something went wrong (' + ((e && (e.code || e.message)) || 'error') + ')'; }
 
@@ -697,7 +697,7 @@
     if (document.getElementById('modal-root').className) return setTimeout(askNewShort, 1500);   // another window is open: ask right after
     modal('<h3>✏️ Choose a new short name</h3><p><b>' + esc(me().short) + '</b> is already used by <b>' + esc(c.join(', ')) + '</b>, so the team cannot tell you apart on chips, Team day, attendance and the close case list.</p>' +
       '<p class="tiny muted">Pick one only you have, e.g. ' + esc(shortIdeas().join(', ')) + '.</p>' +
-      '<form id="nsform"><input id="nsin" maxlength="12" autocomplete="off" placeholder="New short name"><div class="row end" style="margin-top:12px"><button class="btn primary">Save</button></div></form>', function (sh) {
+      '<form id="nsform"><input id="nsin" maxlength="40" autocomplete="off" placeholder="New short name"><div class="row end" style="margin-top:12px"><button class="btn primary">Save</button></div></form>', function (sh) {
       var scrim = document.querySelector('#modal-root .scrim'); if (scrim) scrim.removeAttribute('data-act');   // must answer: no tap-outside to close
       sh.querySelector('#nsform').onsubmit = function (ev) {
         ev.preventDefault(); var v = sh.querySelector('#nsin').value.trim().replace(/\s+/g, ' ');
@@ -770,19 +770,27 @@
     return c === 0 ? 'Clear' : c === 1 ? 'Mostly clear' : c === 2 ? 'Partly cloudy' : c === 3 ? 'Cloudy' : c === 45 || c === 48 ? 'Haze / fog' : c >= 51 && c <= 57 ? 'Drizzle' :
       c >= 61 && c <= 65 ? (c === 65 ? 'Heavy rain' : 'Rain') : c >= 66 && c <= 67 ? 'Rain' : c >= 80 && c <= 82 ? (c === 82 ? 'Heavy showers' : 'Showers') : c >= 95 ? 'Thunderstorm' : '';
   }
-  function wxWhere() {   // the saved place, or the phone's location (asked again at most every 3 hours)
+  /* Where to show the weather for. The phone is asked for its location ONLY when the person taps "Use my location".
+     iPhone web apps forget "Allow" and would ask again and again, so after that one answer the saved place is reused.
+     It refreshes by itself only while the phone says location is already allowed (no question pops up then); never by itself
+     on iPhone, which may still ask even when it reports allowed. */
+  function geoState() { try { return navigator.permissions && navigator.permissions.query ? navigator.permissions.query({name: 'geolocation'}).then(function (p) { return p.state; }, function () { return 'unknown'; }) : Promise.resolve('unknown'); } catch (x) { return Promise.resolve('unknown'); } }
+  function wxWhere(ask) {
     return new Promise(function (ok) {
-      if (WXL && Date.now() - WXL.at < 3 * 3600e3) return ok(WXL);
-      if (!navigator.geolocation || LS.get('wxDenied', false)) return ok(WXL || PENANG);
-      navigator.geolocation.getCurrentPosition(function (p) {
+      if (!navigator.geolocation || (!ask && LS.get('wxDenied', false))) return ok(WXL || PENANG);
+      if (!ask && WXL && Date.now() - WXL.at < 3 * 3600e3) return ok(WXL);
+      (ask ? Promise.resolve('ask') : isIOS() ? Promise.resolve('keep') : geoState()).then(function (st) {
+        if (st !== 'ask' && st !== 'granted') return ok(WXL || PENANG);   // would pop the question: keep the saved place
+        navigator.geolocation.getCurrentPosition(function (p) {
         ok({lat: Math.round(p.coords.latitude * 100) / 100, lon: Math.round(p.coords.longitude * 100) / 100, auto: true, at: Date.now(), place: WXL && WXL.auto ? WXL.place : ''});
       }, function (err) { if (err && err.code === 1) LS.set('wxDenied', true); ok(WXL || PENANG); }, {timeout: 9000, maximumAge: 30 * 60e3, enableHighAccuracy: false});
+      });
     });
   }
-  function loadWeather(force, loud) {
+  function loadWeather(force, loud, ask) {
     if (wxBusy || (!force && WX && Date.now() - WX.at < 15 * 60e3) || !S.token) return;
     wxBusy = true;
-    wxWhere().then(function (L) {
+    wxWhere(ask).then(function (L) {
       var moved = !WXL || WXL.lat !== L.lat || WXL.lon !== L.lon;
       var u = 'https://api.open-meteo.com/v1/forecast?latitude=' + L.lat + '&longitude=' + L.lon + '&timezone=Asia%2FKuala_Lumpur&forecast_days=16' +
         '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day' +
@@ -1001,6 +1009,11 @@
   function contrast(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
   function mix(a, b, w) { var x = rgb(a), y = rgb(b); return hexOf(x.map(function (v, i) { return v * (1 - w) + y[i] * w; })); }
   function readable(text, bg) { if (contrast(text, bg) >= 4.5) return text; return contrast('#111827', bg) >= contrast('#FFFFFF', bg) ? '#111827' : '#FFFFFF'; }
+  /* Coloured words (Agenda times, people's names) on the page background: lighten or darken the colour until it reads
+     clearly on the CURRENT background (light mode, dark mode or a celebration theme). */
+  function pageBg() { var v = ''; try { v = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); } catch (x) {} return /^#[0-9a-f]{6}$/i.test(v) ? v : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? '#0F1320' : '#F4F5F9'); }
+  function inkOn(c) { c = /^#[0-9a-f]{6}$/i.test(String(c)) ? c : '#14213D'; var bg = pageBg(), to = lum(bg) < 0.4 ? '#FFFFFF' : '#000000', n = 0; while (contrast(c, bg) < 4 && n++ < 12) c = mix(c, to, 0.15); return c; }
+  try { window.matchMedia && matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { render(); }); } catch (x) {}   // phone switched light/dark: recolour the words
   function darkEnough(c) { var n = 0; while (contrast('#FFFFFF', c) < 3.2 && n++ < 12) c = mix(c, '#000000', 0.12); return c; }
   var themeKey = '', THEME_VARS = ['--bg', '--card', '--text', '--muted', '--line', '--soft', '--coral', '--navy', '--poster'];
   function celebrate() {
@@ -1489,7 +1502,7 @@
         evs.map(function (e) {
           var o = mem(e.ownerId), startsToday = dayKey(sMs(e)) === k;
           var t = e.allDay || !startsToday ? 'All-day' : hmLong(sMs(e));
-          return '<a data-s="' + (e.allDay || !startsToday ? 0 : sMs(e)) + '" class="ag-ev' + (faded(e, my) ? ' pend' : '') + (e.out === 'cancel' ? ' x' : '') + (e.all ? ' team' : '') + (e.busy ? ' busy' : '') + '" href="#/e/' + e.id + '"><span class="ag-t" style="color:' + (evColor(e) === '#F2C200' ? '#A87D00' : evColor(e)) + '">' + t + '</span><span class="ag-ti">' + (S.filter === 'all' || S.filter.indexOf('me+') === 0 ? '<b class="ag-sn" style="color:' + esc(o.color || '#14213D') + '">' + esc(shortName(o)) + '</b>' + avatar(o, 'xxs') : '') + (e.all ? '<img class="tlogo" src="icons/team-mark.png" alt="">' : '') + esc(e.busy ? 'Busy · ' + shortName(o) : e.title) + '</span></a>';
+          return '<a data-s="' + (e.allDay || !startsToday ? 0 : sMs(e)) + '" class="ag-ev' + (faded(e, my) ? ' pend' : '') + (e.out === 'cancel' ? ' x' : '') + (e.all ? ' team' : '') + (e.busy ? ' busy' : '') + '" href="#/e/' + e.id + '"><span class="ag-t" style="color:' + inkOn(evColor(e)) + '">' + t + '</span><span class="ag-ti">' + (S.filter === 'all' || S.filter.indexOf('me+') === 0 ? '<b class="ag-sn" style="color:' + esc(inkOn(o.color || '#14213D')) + '">' + esc(shortName(o)) + '</b>' + avatar(o, 'xxs') : '') + (e.all ? '<img class="tlogo" src="icons/team-mark.png" alt="">' : '') + esc(e.busy ? 'Busy · ' + shortName(o) : e.title) + '</span></a>';
         }).join('') + (k === today ? nowLineHtml() : '') + '</div></div>';
     }
     return html + '</div>';
@@ -2380,7 +2393,7 @@
       : perm === 'denied' ? '<p class="warn-t">Notifications are blocked for this app. Turn them on in your phone Settings → Notifications.</p>'
       : '<p class="muted">Get a WhatsApp-style pop-up for comments on your events, cheers, team wins and event reminders.</p><button class="btn primary" data-act="push">🔔 Turn on notifications</button>';
     return topbar('Me') + '<main class="me"><div class="card who">' + avatar(m, 'lg') + '<div><h3>' + esc(m.name) + '</h3><p class="muted">' + (myRank() === 'gm' ? '⭐ Group Manager' : myRank() === 'um' ? '⭐ Unit Manager' : m.leader ? '⭐ Leader' : 'Agent') + ' · REDEFINE</p></div></div>' +
-      '<div class="card"><h4>My short name</h4><p class="tiny muted">What the team sees on chips, Team day, attendance and the close case list. Avoid surnames, e.g. KJ, MJ, Rex.</p><div class="row"><input id="shortin" maxlength="12" value="' + esc(me().short || '') + '" placeholder="e.g. KJ" style="flex:1;min-width:120px"><button class="btn primary" data-act="short">Save</button></div>' + (!me().shortSet ? '<p class="tiny warn-t">Suggested from your name. Change it if you like, then tap Save.</p>' : '') + '</div>' +
+      '<div class="card"><h4>My short name</h4><p class="tiny muted">What the team sees on chips, Team day, attendance and the close case list. Avoid surnames, e.g. KJ, MJ, Rex. Emoji are fine too, e.g. KJ 😎.</p><div class="row"><input id="shortin" maxlength="40" value="' + esc(me().short || '') + '" placeholder="e.g. KJ" style="flex:1;min-width:120px"><button class="btn primary" data-act="short">Save</button></div>' + (!me().shortSet ? '<p class="tiny warn-t">Suggested from your name. Change it if you like, then tap Save.</p>' : '') + '</div>' +
       '<div class="card who-photo"><h4>My photo</h4>' + avatar(m, 'xl') + '<p class="tiny muted">Your face shows on the calendar, Team day and the board so everyone knows it’s you.</p><label class="btn primary file">📷 ' + (m.photoV ? 'Change photo' : 'Upload my photo') + '<input type="file" accept="image/*" data-act="pick-photo" hidden></label></div>' +
       '<div class="card"><h4>Notifications</h4>' + push + '</div>' +
       '<div class="card"><h4>🎂 My birthday</h4><p class="tiny muted">The team sees it on the calendar and gets a reminder on the day. Only the day and month are shared; your year stays private.</p><div class="row"><input id="bdayin" type="date" value="' + (m.bday ? (m.bdayYear || '2000') + '-' + m.bday : '') + '" max="' + dayKey(Date.now()) + '" style="flex:1;min-width:150px"><button class="btn primary" data-act="bdaysave">Save</button>' + (m.bday ? '<button class="btn ghost" data-act="bdayclear">Remove</button>' : '') + '</div></div>' +
@@ -2825,7 +2838,7 @@
     if (a === 'filter') { S.filter = b.dataset.id; LS.set('filter', S.filter); return render(); }
     if (a === 'kind') { S.kind = b.dataset.k; LS.set('kind', S.kind); return render(); }
     if (a === 'wx') return openWeather();
-    if (a === 'wxloc') { LS.del('wxDenied'); WXL = null; LS.del('wxLoc'); closeModal(); toast('📍 Finding your location…'); return loadWeather(true, true); }
+    if (a === 'wxloc') { LS.del('wxDenied'); WXL = null; LS.del('wxLoc'); closeModal(); toast('📍 Finding your location…'); return loadWeather(true, true, true); }
     if (a === 'morning') return openMorning();
     if (a === 'morning-ok') { LS.set('morning', dayKey(Date.now())); closeModal(); return render(); }
     if (a === 'merge-keep') { var mk = keptMerges(); if (mk.indexOf(b.dataset.id) < 0) mk.push(b.dataset.id); setKept(mk); toast('Kept. It stays on your chips.', 'good'); return render(); }

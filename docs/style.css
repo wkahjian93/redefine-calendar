@@ -753,3 +753,25 @@ button.confirm-bar { width: 100%; font: inherit; text-align: left; cursor: point
 .grid.zfade .gd-evs { animation: zfade .2s ease-out; }
 @keyframes zfade { from { opacity: .25; } to { opacity: 1; } }
 .grid.measuring .gd { transition: none !important; }
+
+/* READABLE ON EVERY COLOUR (v92). A box with a fixed light background must also carry fixed dark text (and dark small/muted
+   text inside it); otherwise dark mode or a celebration theme turns the text light and it disappears into the box.
+   Dark mode gets its own darker version of each highlight, with light text. */
+.morning .mrow.first { color: #1F2937; }
+.morning .mrow.first .mb small, .morning .mrow.first .mt { color: #6B4E1E; }
+.cheer.on { color: #7A5600; }
+.ask { color: #4A3500; } .ask .muted, .ask small { color: #6B5A3A; }
+.mae div { color: #1B2440; } .mae div small, .mae div span { color: #4B5675; }
+.teamtot .kpi { color: #3A1820; } .teamtot .kpi small, .teamtot .kpi span { color: #7A4A55; }
+.confirm-bar .muted, .confirm-bar small, .win .muted, .sample-note .muted, .md.on small, .photo-bar small, .today-bar small, .msg.mine small, .msg.mine .muted { color: inherit; opacity: .78; }
+@media (prefers-color-scheme: dark) {
+  .morning .mrow.first { background: #3A2E12; box-shadow: 0 0 0 1px #8A6A1E inset; color: #FDF6E3; }
+  .morning .mrow.first .mb small, .morning .mrow.first .mt { color: #E3D2A6; }
+  .cheer.on { background: #3A2E12; color: #FCD34D; }
+  .ask { background: #3A2E12; color: #FDF6E3; } .ask .muted, .ask small { color: #E3D2A6; }
+  .mae div { color: #E8EAF0; } .mae div small, .mae div span { color: #AEB8D6; }
+  .teamtot .kpi { color: #F6E6EA; } .teamtot .kpi small, .teamtot .kpi span { color: #D9AEB8; }
+}
+@media (prefers-color-scheme: dark) { .hol, .hol-t { color: #F5B66B; } .hol.ph { color: #FF8A8E; } }
+/* WhatsApp buttons: a deeper WhatsApp green so the white words read clearly (the bright #25D366 was too pale behind white) */
+.btn.wa, .btn.wa.primary { background: #168A4A; border-color: #168A4A; color: #fff; }
