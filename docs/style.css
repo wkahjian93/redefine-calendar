@@ -798,3 +798,13 @@ button.confirm-bar { width: 100%; font: inherit; text-align: left; cursor: point
 }
 .invcard .freechk .fc-head { display: none; }   /* the big verdict above already says it; the details stay */
 .invcard .outs .out { font-size: 17px; min-height: 52px; }
+
+/* "See you" WhatsApp reminder (v95) */
+.seeyou { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); } .seeyou .tiny { margin: 0 0 2px; }
+
+.wa-lbl { margin: 10px 0 0; font-weight: 700; font-size: 14px; }
+.wa-row { display: flex; flex-wrap: nowrap; } .wa-row .btn.wa { width: auto; flex: 1 1 0; margin-top: 6px; }
+.btn.wa:not(.primary) { background: transparent; color: #168A4A; border: 1.5px solid #168A4A; }
+@media (prefers-color-scheme: dark) { .btn.wa:not(.primary) { color: #5EE08F; border-color: #5EE08F; } }
+
+.seeyou.cust { border-top: 0; margin-top: 12px; padding-top: 12px; } .seeyou.cust .wa-lbl { margin-top: 0; }

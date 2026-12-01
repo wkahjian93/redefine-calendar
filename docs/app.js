@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '94';
+  var APP_VERSION = '95';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -1752,7 +1752,7 @@
       (e.notes ? '<p class="notes">' + esc(e.notes) + '</p>' : '') +
       (mine && e.source === 'voice' ? '<div class="card vnote">🎤 Added from your voice note. Is it right?<div class="row"><button class="btn primary tiny" data-act="vcheck" data-id="' + e.id + '">✓ Correct</button><button class="btn tiny" data-act="edit" data-id="' + e.id + '">✏️ Edit</button></div></div>' : '') + repNote + '<p class="muted tiny">' + (e.all ? '👥 Whole-team event: on everyone\'s calendar.' : e.vis === 'private' ? '🔒 Only ' + (mine ? 'you' : shortName(o)) + (e.with.length ? ' and the people tagged' : '') + ' can see this. Others see "Busy".' + (isWork(e) ? ' It still counts in the activity numbers.' : '') : '👥 The whole team can see this.') + (e.type === 'approach' ? ' · ' + (e.count || 1) + ' new friend(s)' : '') + '</p></div>' +
       '<div class="row dup-row"><button class="btn ghost" data-act="dup" data-id="' + esc(id) + '">📄 Duplicate</button><span class="tiny muted">Same details, then just change the date or time</span></div>' +
-      out + (e.all ? attendCard(e) : (e.with || []).length ? inviteCard(e) : '') +
+      out + (e.all ? attendCard(e) : (e.with || []).length ? inviteCard(e) : '') + custRow(e) +
       '<div class="cheers"><button class="cheer' + (iCheered ? ' on' : '') + '" data-act="cheer" data-id="' + e.id + '">👏 ' + (cheers.length || 'Cheer') + '</button><span class="muted tiny">' + esc(cheers.map(function (m) { return shortName(mem(m.from)); }).join(', ')) + '</span>' +
       '</div>' +
       '<section class="comments"><h4>Comments</h4><div data-live="comments">' + commentList(comments) + '</div>' +
@@ -1760,6 +1760,39 @@
       '<p class="tiny muted">🔔 ' + esc(whoHears(e, comments)) + '</p></section></main>' + tabs('cal');
   }
   /* invitation: the invited person accepts / rejects; everyone on the event sees who answered */
+  /* "See you …" reminder for an event with other people (invited or whole team), to paste in WhatsApp.
+     Names = everyone on it except me and those who said they can't go. */
+  /* Reminder for the CUSTOMER of an appointment, to paste in WhatsApp. Written for the customer: it never shows the event
+     title or notes (those are the agent's own words, e.g. "Closing Amir education fund"), only when and where, in English
+     and Chinese, signed with the agent's name. The agent picks the customer's chat in WhatsApp. */
+  var CUST_TYPES = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, service: 1, crm: 1, recruit: 1};
+  var ZH_DOW = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  function zhTime(ms) { var p = P(ms), h = p.h % 12 || 12; return (p.h < 12 ? '上午' : p.h < 18 ? '下午' : '晚上') + h + (p.mi ? ':' + pad(p.mi) : '点'); }
+  function titleCase(s) { return String(s || '').toLowerCase().replace(/(^|\s)(\S)/g, function (x, a, b) { return a + b.toUpperCase(); }); }
+  function custText(e) {
+    var s = sMs(e), k = dayKey(s), p = P(keyMs(k)), days = Math.round((keyMs(k) - keyMs(dayKey(Date.now()))) / DAY);
+    var en = (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : WEEKDAY[p.w]) + ', ' + DOW[p.w] + ' ' + p.d + ' ' + MONTH[p.m].slice(0, 3) + (e.allDay ? '' : ' · ' + hm(s));
+    var zh = (days === 0 ? '今天' : days === 1 ? '明天' : '') + '（' + (p.m + 1) + '月' + p.d + '日 ' + ZH_DOW[p.w] + '）' + (e.allDay ? '' : zhTime(s));
+    var who = titleCase(me().name).split(' ').slice(0, 3).join(' ');
+    return 'Hi 👋 Just a friendly reminder of our appointment:\n📅 ' + en + (e.place ? '\n📍 ' + e.place : '') + '\nSee you! 😊\n\n温馨提醒：我们' + zh + '见面' + (e.place ? '，地点：' + e.place : '') + '。到时见！\n\n— ' + who;
+  }
+  function custRow(e) {
+    var t = e.type || e.t;
+    if (!CUST_TYPES[t] || e.all || e.busy || e.out === 'cancel' || eMs(e) <= Date.now() || (e.ownerId !== me().id && C.creditId(e) !== me().id)) return '';
+    return '<div class="card seeyou cust"><p class="wa-lbl">📲 Remind the customer</p><p class="tiny muted">Only the day, time and place go in it, in English and 中文. Your event title and notes stay private. Pick the customer’s chat in WhatsApp.</p><div class="row wa-row"><button class="btn wa primary" data-act="cr-send" data-id="' + e.id + '">🟢 Send</button><button class="btn wa" data-act="cr-copy" data-id="' + e.id + '">📋 Copy</button></div></div>';
+  }
+  function seeYouText(e) {
+    var my = me().id, a = ansOf(e), s = sMs(e), k = dayKey(s), p = P(keyMs(k)), today = dayKey(Date.now());
+    var days = Math.round((keyMs(k) - keyMs(today)) / DAY), dl = DOW[p.w] + ', ' + p.d + ' ' + MONTH[p.m].slice(0, 3);
+    var when = days === 0 ? 'today' : days === 1 ? 'tomorrow (' + dl + ')' : days > 1 && days < 7 ? 'this ' + WEEKDAY[p.w] + ' (' + p.d + ' ' + MONTH[p.m].slice(0, 3) + ')' : 'on ' + dl;
+    var names = e.all ? [] : [e.ownerId].concat(e.with || []).filter(function (id, i, arr) { return id !== my && arr.indexOf(id) === i && a[id] !== 'no' && mem(id).active !== false; }).map(function (id) { return shortName(mem(id)); });
+    var hi = e.all ? 'Hi team' : names.length ? 'Hi ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' & ' + names[names.length - 1] : names[0]) : 'Hi';
+    return hi + ' 👋\nSee you ' + when + (e.allDay ? '' : ' at ' + hm(s)) + ' for *' + e.title + '*' + (e.place ? '\n📍 ' + e.place : '');
+  }
+  function seeYouRow(e) {
+    if (eMs(e) <= Date.now() || e.out === 'cancel' || e.busy) return '';
+    return '<div class="seeyou"><p class="wa-lbl">👋 Reminder</p><p class="tiny muted">“' + esc(seeYouText(e).split('\n')[1].replace(/\*/g, '')) + '”</p><div class="row wa-row"><button class="btn wa primary" data-act="sy-send" data-id="' + e.id + '">🟢 Send</button><button class="btn wa" data-act="sy-copy" data-id="' + e.id + '">📋 Copy</button></div></div>';
+  }
   function inviteCard(e) {
     var a = ansOf(e), my = me().id, mineInv = invited(e, my), open = eMs(e) > Date.now() && e.out !== 'cancel';
     var who = function (id) { var s = a[id] === 'yes' ? '✅' : a[id] === 'no' ? '❌' : '⏳'; return '<span class="who">' + s + ' ' + avatar(mem(id), 'xs') + esc(id === my ? 'Me' : shortName(mem(id))) + '</span>'; };
@@ -1767,7 +1800,7 @@
     if (mineInv && open) head = a[my] === 'yes' ? '<p class="ok-t">✅ You accepted.</p><button class="link" data-act="invite" data-id="' + e.id + '" data-v="no">Can\'t make it after all? Reject</button>'
       : a[my] === 'no' ? '<p class="muted">❌ You rejected this. It is hidden from your calendar.</p><button class="link" data-act="invite" data-id="' + e.id + '" data-v="yes">Accept after all</button>'
       : inviteHero(e) + freeCheckHtml(e) + '<div class="outs"><button class="out" data-act="invite" data-id="' + e.id + '" data-v="yes">✅ Accept</button><button class="out grey" data-act="invite" data-id="' + e.id + '" data-v="no">❌ Reject</button></div>';
-    return '<div class="card attend' + (mineInv && open && !a[my] ? ' invcard' : '') + '"><h4>Invited</h4>' + head + '<div class="alist">' + (e.with || []).map(who).join('') + '</div><p class="tiny muted">✅ accepted · ⏳ not answered yet · ❌ rejected. Everyone still on the event can comment and gets comment pop-ups.</p></div>';
+    return '<div class="card attend' + (mineInv && open && !a[my] ? ' invcard' : '') + '"><h4>Invited</h4>' + head + '<div class="alist">' + (e.with || []).map(who).join('') + '</div>' + (a[my] !== 'no' ? seeYouRow(e) : '') + '<p class="tiny muted">✅ accepted · ⏳ not answered yet · ❌ rejected. Everyone still on the event can comment and gets comment pop-ups.</p></div>';
   }
   function upcomingTeam() { var now = Date.now(); return events().filter(function (e) { return e.all && eMs(e) > now && e.out !== 'cancel'; }).sort(function (x, y) { return sMs(x) - sMs(y); }); }
   function teamToAnswer() { var my = me().id; return upcomingTeam().filter(function (e) { return e.ownerId !== my && !ansOf(e)[my]; }).length; }
@@ -1953,7 +1986,7 @@
   }
   /* Copy the message so it can be pasted straight into the WhatsApp group (works on iPhone, Android and PC). */
   function copyText(text) {
-    var done = function () { toast('📋 Copied! Open your WhatsApp group and paste.', 'good'); };
+    var done = function () { toast('📋 Copied! Open the WhatsApp chat or group and paste.', 'good'); };
     var fallback = function () {
       var t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t);
       t.select(); t.setSelectionRange(0, text.length); var ok = false; try { ok = document.execCommand('copy'); } catch (x) {} t.remove();
@@ -1971,7 +2004,7 @@
       '<div class="alist"><b>✅ Going (' + at.yes.length + ')</b>' + names(at.yes) + '</div>' +
       '<div class="alist"><b>❌ Can\'t go (' + at.no.length + ')</b>' + names(at.no) + '</div>' +
       '<div class="alist"><b>⏳ No reply (' + at.none.length + ')</b>' + names(at.none) + '</div>' +
-      '<p class="tiny muted">🔔 Everyone gets a pop-up 1 hour before.</p>' + '<div class="row wrap wa-row"><button class="btn wa primary" data-act="wa-send" data-id="' + e.id + '">🟢 Send to WhatsApp</button><button class="btn wa" data-act="wa-team" data-id="' + e.id + '">📋 Copy</button></div>' + '</div>';
+      '<p class="tiny muted">🔔 Everyone gets a pop-up 1 hour before.</p>' + seeYouRow(e) + '<p class="wa-lbl">📣 Event + who is going</p><div class="row wa-row"><button class="btn wa primary" data-act="wa-send" data-id="' + e.id + '">🟢 Send to WhatsApp</button><button class="btn wa" data-act="wa-team" data-id="' + e.id + '">📋 Copy</button></div>' + '</div>';
   }
   /* tells the writer exactly who will get the pop-up */
   function whoHears(e, comments) {
@@ -2901,6 +2934,8 @@
       var iv = b.dataset.v, go = function () { return send('rsvp', {id: b.dataset.id, answer: iv}, iv === 'yes' ? '✅ Accepted. It is on your calendar.' : 'Rejected. Removed from your calendar.'); };
       return iv === 'no' ? confirmBox('Reject this invitation?', 'It will disappear from your calendar and the owner will be told. You can still accept later from the event link.', 'Reject', true).then(function (y) { if (y) go(); }) : go();
     }
+    if (a === 'cr-send' || a === 'cr-copy') { var cr = events().filter(function (x) { return x.id === b.dataset.id; })[0]; if (cr) { if (a === 'cr-send') waSend(custText(cr)); else copyText(custText(cr)); } return; }
+    if (a === 'sy-send' || a === 'sy-copy') { var sy = events().filter(function (x) { return x.id === b.dataset.id; })[0]; if (sy) { if (a === 'sy-send') waSend(seeYouText(sy)); else copyText(seeYouText(sy)); } return; }
     if (a === 'wa-send') { closeModal(); var ws = events().filter(function (x) { return x.id === b.dataset.id; })[0]; if (ws) waSend(teamShareText(ws)); return; }
     if (a === 'wa-team') { var we = events().filter(function (x) { return x.id === b.dataset.id; })[0]; if (we) copyText(teamShareText(we)); return; }
     if (a === 'rsvp') return send('rsvp', {id: b.dataset.id, answer: b.dataset.v}, b.dataset.v === 'yes' ? '✅ See you there!' : b.dataset.v === 'no' ? 'Noted: can\'t go' : 'Answer cleared');
