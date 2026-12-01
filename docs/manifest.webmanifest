@@ -1,6 +1,6 @@
 {
   "name": "REDEFINE Calendar",
-  "short_name": "REDEFINE Cal",
+  "short_name": "Calendar",
   "description": "One calendar for the whole REDEFINE team: see everyone's work, keep private things private, and count activities automatically.",
   "start_url": "./",
   "scope": "./",
