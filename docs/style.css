@@ -809,6 +809,16 @@ button.confirm-bar { width: 100%; font: inherit; text-align: left; cursor: point
 
 .seeyou.cust { border-top: 0; margin-top: 12px; padding-top: 12px; } .seeyou.cust .wa-lbl { margin-top: 0; }
 
+/* My PS (v97): seven figure tiles, change since yesterday under each */
+.pstiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 10px 0 6px; }
+.pstiles .kpi { background: var(--soft); border-radius: 12px; padding: 10px 12px; box-shadow: var(--hi, none); }
+.pstiles .kpi b { font-size: 20px; letter-spacing: -.2px; }
+.pstiles .kpi.ps-anp { grid-column: 1 / -1; background: linear-gradient(135deg, var(--navy), color-mix(in srgb, var(--navy) 70%, var(--coral))); color: #fff; }
+.pstiles .kpi.ps-anp small, .pstiles .kpi.ps-anp em { color: rgba(255,255,255,.8); } .pstiles .kpi.ps-anp b { font-size: 28px; }
+.pstiles .kpi em { display: block; font-style: normal; font-size: 11px; font-weight: 700; }
+.pstiles .kpi em.up { color: var(--green); } .pstiles .kpi em.down { color: var(--bad); }
+@media (min-width: 560px) { .pstiles { grid-template-columns: repeat(3, 1fr); } }
+
 /* ===== v96 depth + iPhone motion =====
    One easing family like iOS: --ease (quick out, soft landing) and --spring (tiny overshoot). Everything that moves uses them.
    3D comes from layered shadows (a tight contact shadow + a soft far one) and a thin top highlight, never from heavy blur,

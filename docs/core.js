@@ -18,7 +18,8 @@ var CORE = (function () {
     settings: ['key', 'value'],
     themes: ['id', 'occasion', 'title', 'from', 'to', 'colors', 'anim', 'motifs', 'poster', 'music', 'musicName', 'on', 'updated'],
     files: ['id', 'mime', 'size', 'data', 'updated'],
-    log: ['at', 'by', 'action', 'detail']
+    log: ['at', 'by', 'action', 'detail'],
+    ps: ['memberId', 'vals', 'at', 'label', 'prev', 'prevAt']
   };
 
   /* Activity types. A/O/P/F/C follow REDEFINE's MAE vocabulary. "work" types count in the activity report. */
@@ -360,8 +361,118 @@ var CORE = (function () {
       members: members.filter(function (m) { return String(m.active) !== 'false' || leader; }).map(function (m) {
         var o = {id: m.id, name: m.name, short: shortOf(m), role: m.role, color: m.color, active: String(m.active) !== 'false', partner: m.partner || '', photoV: m.photoV || '', bday: m.bday || '', rank: rankOf(m, oid), unit: m.unit || '', linked: !!m.central}; if (seeSeen(m)) o.seen = seen[m.id] || ''; return o;
       }),
+      ps: psMine(store, me), psLast: isOwner(me, store) ? psLast(store) : null,
       events: events, msgs: evc.map(function (m) { return {id: m.id, to: m.to, from: m.from, kind: m.kind, text: m.text, created: m.created}; })
     };
+  }
+
+  /* ---------- My PS: each agent's daily sales figures (ANP, SANP, NOC, PFYLP, QFYLP, CPD hours, PR) ----------
+     The OWNER's account saves everyone's figures in one go (typed in by the owner or a bot that copies them from ePartner).
+     Each agent only ever receives their own row (sync). Names are matched to members; a link made once is remembered. */
+  var PS_KEYS = ['anp', 'sanp', 'noc', 'pfylp', 'qfylp', 'cpd', 'pr'];
+  var PS_HEAD = {anp: /^anp$/, sanp: /^s\.?anp$/, noc: /^noc$|^no\.? ?of ?cases?$/, pfylp: /^pfylp$/, qfylp: /^qfylp$/, cpd: /^cpd/, pr: /^pr$|^persisten/, name: /name|agent|member/};
+  function psNum(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'number') return isFinite(v) ? Math.round(v * 100) / 100 : null;
+    var t = String(v).replace(/rm|myr|hrs?|hours?|%|\s/gi, '').replace(/,/g, '');
+    if (t === '' || t === '-' || t === '–') return null;
+    var neg = /^\(.*\)$/.test(t); t = t.replace(/[()]/g, '');
+    var n = +t; if (!isFinite(n)) return null;
+    return Math.round((neg ? -n : n) * 100) / 100;
+  }
+  function psCells(line) {
+    if (line.indexOf('\t') >= 0) return line.split('\t');
+    if (line.indexOf('|') >= 0) return line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|');
+    if (line.indexOf(';') >= 0) return line.split(';');
+    var out = [], cur = '', q = false;   // CSV with quotes
+    for (var i = 0; i < line.length; i++) { var c = line[i]; if (c === '"') q = !q; else if (c === ',' && !q) { out.push(cur); cur = ''; } else cur += c; }
+    out.push(cur); return out;
+  }
+  /* Text (copied table, CSV, tab or | separated) or JSON → [{name, vals}]. Header row optional: without one the order is
+     Name, ANP, SANP, NOC, PFYLP, QFYLP, CPD hours, PR. */
+  function psParse(text) {
+    text = String(text || '').trim(); if (!text) return [];
+    var rows = [];
+    if (/^[\[{]/.test(text)) {
+      var j; try { j = JSON.parse(text); } catch (e) { j = null; }
+      if (j) {
+        if (!Array.isArray(j)) j = j.rows || j.agents || [j];
+        j.forEach(function (o) {
+          if (!o || typeof o !== 'object') return;
+          var low = {}; Object.keys(o).forEach(function (k) { low[k.toLowerCase().replace(/[^a-z]/g, '')] = o[k]; });
+          var name = str(low.name || low.agent || low.agentname || low.member, 80); if (!name) return;
+          var vals = {}; PS_KEYS.forEach(function (k) { vals[k] = psNum(low[k === 'cpd' ? (low.cpd != null ? 'cpd' : 'cpdhours') : k]); });
+          rows.push({name: name, vals: vals});
+        });
+        return rows.slice(0, MAX_IMPORT);
+      }
+    }
+    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim(); }), map = null;
+    lines.forEach(function (line) {
+      var cells = psCells(line).map(function (c) { return c.trim(); });
+      var keys = cells.map(function (c) { var t = c.toLowerCase().replace(/[^a-z. ]/g, '').trim(); for (var k in PS_HEAD) if (PS_HEAD[k].test(t)) return k; return ''; });
+      if (keys.filter(Boolean).length >= 2 && keys.indexOf('anp') >= 0 || keys.indexOf('noc') >= 0 && keys.indexOf('name') >= 0) { map = keys; return; }   // a header row
+      var m = map || ['name'].concat(PS_KEYS);
+      var ni = m.indexOf('name'); if (ni < 0) ni = 0;
+      var name = str(cells[ni], 80).replace(/^\d+[.)]\s+/, ''); if (!name || !/[a-z\u4e00-\u9fff]/i.test(name)) return;
+      var vals = {}, any = false;
+      PS_KEYS.forEach(function (k) { var i = m.indexOf(k); vals[k] = i >= 0 ? psNum(cells[i]) : null; if (vals[k] !== null) any = true; });
+      if (any) rows.push({name: name, vals: vals});
+    });
+    return rows.slice(0, MAX_IMPORT);
+  }
+  function psWords(s) { return normName(s).replace(/[^a-z0-9\u4e00-\u9fff ]/g, ' ').split(/\s+/).filter(Boolean); }
+  /* ePartner name → member id ('' if not sure). Order: remembered link, same name, same short name,
+     every word of the member's name inside the ePartner name (or the other way round), only when exactly one member fits. */
+  function psMatch(name, members, alias) {
+    var n = psWords(name).join(' '); if (!n) return '';
+    if (alias && alias[n] && members.some(function (m) { return m.id === alias[n]; })) return alias[n];
+    var act = members.filter(function (m) { return String(m.active) !== 'false'; });
+    var one = function (list) { return list.length === 1 ? list[0].id : ''; };
+    var r = one(act.filter(function (m) { return psWords(m.name).join(' ') === n; })); if (r) return r;
+    r = one(act.filter(function (m) { return psWords(shortOf(m)).join(' ') === n; })); if (r) return r;
+    var nw = psWords(name);
+    var has = function (big, small) { return small.length > 0 && small.every(function (w) { return big.indexOf(w) >= 0; }); };
+    r = one(act.filter(function (m) { return has(nw, psWords(m.name)); })); if (r) return r;
+    return one(act.filter(function (m) { return has(psWords(m.name), nw); }));
+  }
+  function psAlias(store) { var r = store.load('settings').filter(function (x) { return x.key === 'psAlias'; })[0]; try { return r ? JSON.parse(r.value) || {} : {}; } catch (e) { return {}; } }
+  function psPut(q, store, me) {
+    ownerOnly(me, store);
+    var rows = Array.isArray(q.rows) ? q.rows.slice(0, MAX_IMPORT) : psParse(q.text);
+    var members = store.load('members'), alias = psAlias(store), links = q.links && typeof q.links === 'object' ? q.links : {};
+    Object.keys(links).forEach(function (nm) { var k = psWords(nm).join(' '), id = str(links[nm], 20); if (k && members.some(function (m) { return m.id === id; })) alias[k] = id; });
+    var settings = store.load('settings').filter(function (x) { return x.key !== 'psAlias'; });
+    settings.push({key: 'psAlias', value: JSON.stringify(alias).slice(0, 40000)}); store.save('settings', settings);
+    var at = nowIso(store), today = mytDay(store.now().getTime()), label = str(q.label, 60);
+    var table = store.load('ps'), byId = {}, matched = [], unmatched = [], done = {};
+    table.forEach(function (r) { byId[r.memberId] = r; });
+    rows.forEach(function (r) {
+      var name = str(r && r.name, 80); if (!name) return;
+      var vals = {}, any = false;
+      PS_KEYS.forEach(function (k) { var v = psNum(r.vals ? r.vals[k] : r[k]); vals[k] = v; if (v !== null) any = true; });
+      if (!any) return;
+      var id = psMatch(name, members, alias);
+      if (!id || done[id]) { unmatched.push(name); return; }
+      done[id] = 1; matched.push({name: name, id: id});
+      var old = byId[id];
+      if (!old) { old = {memberId: id, prev: '', prevAt: ''}; table.push(old); byId[id] = old; }
+      else if (old.at && mytDay(Date.parse(old.at)) < today) { old.prev = old.vals; old.prevAt = old.at; }   // first save of a new day: yesterday's figures become "before"
+      old.vals = JSON.stringify(vals); old.at = at; old.label = label;
+    });
+    if (matched.length) { store.save('ps', table); store.version(true); }
+    log(store, me.id, 'ps', matched.length + ' saved, ' + unmatched.length + ' not matched');
+    return {saved: matched.length, matched: matched, unmatched: unmatched, at: at};
+  }
+  function psMine(store, me) {
+    var r = store.load('ps').filter(function (x) { return x.memberId === me.id; })[0];
+    if (!r || !r.vals) return null;
+    var parse = function (t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+    return {vals: parse(r.vals), at: r.at || '', label: r.label || '', prev: parse(r.prev), prevAt: r.prevAt || ''};
+  }
+  function psLast(store) {
+    var t = store.load('ps'), at = ''; t.forEach(function (r) { if (r.at > at) at = r.at; });
+    return {at: at, n: t.filter(function (r) { return r.at === at; }).length, total: t.length};
   }
 
   /* ---------- events ---------- */
@@ -1616,7 +1727,7 @@ var CORE = (function () {
   }
   var READ_ONLY = {sync: 1, teamtotals: 1, photos: 1, progress: 1, file: 1, themes: 1, besttime: 1, search: 1};
   var OPS = {sync: sync, save: saveEvent, del: delEvent, repone: repOne, outcome: outcome, import: importEvents, send: send, delmsg: delMsg,
-    pushreg: pushReg, pushoff: pushOff, pushtest: pushTest, teamtotals: teamTotals, rsvp: rsvp, member: member, myunit: myUnit, partner: partner, profile: profile, todo: todo, tododel: todoDel, goal: goal, changepin: changePin, progress: progress, feed: feedOp, checked: checkedOp, postpone: postpone, besttime: bestTime, themes: themesList, theme: themeSave, themedel: themeDel, themeson: themesSwitch, file: getFile, photo: setPhoto, photos: getPhotos, search: searchOp, signout: signOut};
+    pushreg: pushReg, pushoff: pushOff, pushtest: pushTest, teamtotals: teamTotals, rsvp: rsvp, member: member, myunit: myUnit, partner: partner, psput: psPut, profile: profile, todo: todo, tododel: todoDel, goal: goal, changepin: changePin, progress: progress, feed: feedOp, checked: checkedOp, postpone: postpone, besttime: bestTime, themes: themesList, theme: themeSave, themedel: themeDel, themeson: themesSwitch, file: getFile, photo: setPhoto, photos: getPhotos, search: searchOp, signout: signOut};
   function handle(q, store) {
     if (!q || typeof q !== 'object') fail('bad_request');
     if (q.op === 'prlink' || q.op === 'prpull') {   // REDEFINE Prospecting: fetch outside the lock, save inside
@@ -1754,7 +1865,7 @@ var CORE = (function () {
   }
 
   return {TABLES: TABLES, TYPES: TYPES, TYPE_ORDER: TYPE_ORDER, PROSPECT: PROSPECT, COLORS: COLORS, REMIND: REMIND,
-    handle: handle, searchHit: searchHit, prApply: prApply, prCollectAll: prCollectAll, msApply: msApply, msCollectAll: msCollectAll, loginSync: loginSync, voiceToEvent: voiceToEvent, feedIcs: feedIcs, parseVoice: parseVoice, voicePrompt: voicePrompt, parseThemeAI: parseThemeAI, isOwner: isOwner, rankOf: rankOf, mytDay: mytDay, todoWhen: todoWhen, salesKind: salesKind, ONFIELD_URL: ONFIELD_URL, prospectReminders: prospectReminders, OCCASIONS: OCCASIONS, ANIMS: ANIMS, tick: tick, occurrences: occurrences, holidaysOn: holidaysOn, schoolHoliday: schoolHoliday, HOLIDAYS: HOLIDAYS, defaultShort: defaultShort, answers: answers, attendance: attendance, TEAM_REMIND: TEAM_REMIND, cents: cents, MODES: MODES, casesOf: casesOf, commentTargets: commentTargets, isAll: isAll, MAX_NOC: MAX_NOC, morning: morning, evening: evening, detectType: detectType, stats: stats, addStats: addStats,
+    handle: handle, searchHit: searchHit, psParse: psParse, psMatch: psMatch, PS_KEYS: PS_KEYS, prApply: prApply, prCollectAll: prCollectAll, msApply: msApply, msCollectAll: msCollectAll, loginSync: loginSync, voiceToEvent: voiceToEvent, feedIcs: feedIcs, parseVoice: parseVoice, voicePrompt: voicePrompt, parseThemeAI: parseThemeAI, isOwner: isOwner, rankOf: rankOf, mytDay: mytDay, todoWhen: todoWhen, salesKind: salesKind, ONFIELD_URL: ONFIELD_URL, prospectReminders: prospectReminders, OCCASIONS: OCCASIONS, ANIMS: ANIMS, tick: tick, occurrences: occurrences, holidaysOn: holidaysOn, schoolHoliday: schoolHoliday, HOLIDAYS: HOLIDAYS, defaultShort: defaultShort, answers: answers, attendance: attendance, TEAM_REMIND: TEAM_REMIND, cents: cents, MODES: MODES, casesOf: casesOf, commentTargets: commentTargets, isAll: isAll, MAX_NOC: MAX_NOC, morning: morning, evening: evening, detectType: detectType, stats: stats, addStats: addStats,
     ratios: ratios, parseRead: parseRead, parseICS: parseICS, similarTitle: similarTitle, textPrompt: textPrompt, creditId: creditId, jfKindOf: jfKindOf, readPrompt: readPrompt, startMs: startMs, endMs: endMs, myt: myt, whenText: whenText};
 })();
 if (typeof module !== 'undefined') module.exports = CORE;

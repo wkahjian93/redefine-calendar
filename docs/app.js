@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '96';
+  var APP_VERSION = '97';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -64,6 +64,9 @@
     return null;
   }
   function statsScope() { var o = statsScopes(); if (!o) return 'all'; var s = S.statsScope || LS.get('statsScope', ''); return o.some(function (x) { return x[0] === s; }) ? s : o[0][0]; }
+  /* the Activity switch: the leader's group / unit choices (or "Team board" for an agent) + My PS */
+  function scopeOpts() { return (statsScopes() || [['all', 'Team board']]).concat([['ps', 'My PS']]); }
+  function psOn() { return (S.statsScope || LS.get('statsScope', '')) === 'ps'; }
   function scopeName(sc) { var o = statsScopes(); var x = o && o.filter(function (y) { return y[0] === sc; })[0]; return x ? x[1] : 'Team board'; }
   function inScope(m, sc) { return sc === 'all' || unitOf(m) === sc.slice(2); }
   function seeDetail(sc) { var r = myRank(); if (r === 'gm') return true; if (r === 'um') return sc === 'u:' + me().id; return isLeader(); }
@@ -2374,8 +2377,8 @@
     rows.sort(function (a, b) { return (b.s.anp - a.s.anp) || (b.s.P + b.s.C * 2 + b.s.O + b.s.F) - (a.s.P + a.s.C * 2 + a.s.O + a.s.F) || b.s.A - a.s.A; });
     var tot = C.addStats(rows.map(function (x) { return x.s; }));
     var tq = C.ratios(tot);
-    html += '<div class="card"><h4>' + esc(scopeName(sc)) + ' · ' + esc(d.r.label) + '</h4>' +
-      (scopes ? '<div class="seg scope">' + scopes.map(function (x) { return '<button class="' + (sc === x[0] ? 'on' : '') + '" data-act="scope" data-s="' + esc(x[0]) + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>' : '') +
+    if (psOn()) html += psCard(); else html += '<div class="card"><h4>' + esc(scopeName(sc)) + ' · ' + esc(d.r.label) + '</h4>' +
+      scopeSeg(sc) +
       (myRank() ? '<p class="unitlink"><a class="link" href="#/myunit">✏️ Choose my direct agents</a></p>' : '') +
       (myRank() && sc === 'u:' + me().id && ms.length <= 1 ? '<p class="tiny muted">No direct agents ticked yet, so this shows only you. Tap <b>Choose my direct agents</b> to add them.</p>' : '') +
       '<div class="teamtot">' + kpi('Activities', actTotal(tot), 'A+O+P+F+R') + kpi('NOC', tot.C, 'cases closed') + kpi('ANP', rm(tot.anp), 'closed') + kpi('Avg case', tq.M == null ? '–' : rm(tq.M), 'ANP ÷ NOC') + '</div>' +
@@ -2386,8 +2389,8 @@
         return '<tr class="' + (you ? 'you' : '') + '"><td>' + (i + 1) + '</td><td class="l">' + avatar(x.m, 'xs') + ' ' + esc(you ? 'Me' : shortName(x.m)) + '</td><td>' + s.A + '</td><td>' + s.O + '</td><td>' + s.P + '</td><td>' + s.F + '</td><td>' + s.recruit + '</td><td class="sum">' + actTotal(s) + '</td><td>' + s.C + '</td><td class="anpc">' + (s.anp ? money(s.anp) : '–') + '</td>' +
           (lead ? '<td>' + (q.M == null ? '–' : rm(q.M)) + '</td><td>' + pct(q.CP) + '</td><td>' + pct(q.OA) + '</td><td>' + pct(q.PO) + '</td><td>' + pct(q.FP) + '</td><td class="' + (s.unconfirmed > 3 ? 'warn-t' : '') + '">' + s.unconfirmed + '</td><td class="tiny">' + (x.m.seen ? ago(x.m.seen) : 'never') + '</td>' : '') + '</tr>';
       }).join('');
-    html += '<tr class="tot"><td></td><td class="l">' + totLabel(sc) + '</td><td>' + tot.A + '</td><td>' + tot.O + '</td><td>' + tot.P + '</td><td>' + tot.F + '</td><td>' + tot.recruit + '</td><td class="sum">' + actTotal(tot) + '</td><td>' + tot.C + '</td><td class="anpc">' + money(tot.anp) + '</td>' + (lead ? '<td>' + (tq.M == null ? '–' : rm(tq.M)) + '</td><td>' + pct(tq.CP) + '</td><td>' + pct(tq.OA) + '</td><td>' + pct(tq.PO) + '</td><td>' + pct(tq.FP) + '</td><td>' + tot.unconfirmed + '</td><td></td>' : '') + '</tr>';
-    html += '</tbody></table></div>' + (lead ? '<button class="btn wa" data-act="report">📋 Copy for WhatsApp</button>' : '') + '</div>';
+    if (!psOn()) html += '<tr class="tot"><td></td><td class="l">' + totLabel(sc) + '</td><td>' + tot.A + '</td><td>' + tot.O + '</td><td>' + tot.P + '</td><td>' + tot.F + '</td><td>' + tot.recruit + '</td><td class="sum">' + actTotal(tot) + '</td><td>' + tot.C + '</td><td class="anpc">' + money(tot.anp) + '</td>' + (lead ? '<td>' + (tq.M == null ? '–' : rm(tq.M)) + '</td><td>' + pct(tq.CP) + '</td><td>' + pct(tq.OA) + '</td><td>' + pct(tq.PO) + '</td><td>' + pct(tq.FP) + '</td><td>' + tot.unconfirmed + '</td><td></td>' : '') + '</tr>';
+    if (!psOn()) html += '</tbody></table></div>' + (lead ? '<button class="btn wa" data-act="report">📋 Copy for WhatsApp</button>' : '') + '</div>';
     var cl = closeList(d.events, d.r, sc);
     html += '<div class="card"><div class="row between"><h4>Close case list</h4>' + '</div>' +
       (cl.lines.length ? '<pre class="closelist">' + esc(cl.text) + '</pre><button class="btn wa" data-act="copy-close">📋 Copy for WhatsApp</button>' : '<p class="empty small">No closed cases yet in ' + esc(d.r.label.toLowerCase()) + '.</p>') + '</div>';
@@ -2483,6 +2486,44 @@
     return head + '<div class="card"><h4>My numbers</h4><table class="board"><thead><tr><th class="l"></th><th>Me</th><th>Team avg</th></tr></thead><tbody>' + row('👋 Approach', 'A') + row('📅 Appointment (O)', 'O') + row('📊 Present', 'P') + row('🔁 Follow-up', 'F') + row('✍️ NOC', 'C') +
       '<tr><td class="l">💰 ANP</td><td><b>' + rm(ms.anp) + '</b></td><td>' + rm(t.anp) + '</td></tr>' + (goal ? '<tr><td class="l">🎯 Goal</td><td><b>' + rm(goal) + '</b></td><td></td></tr>' : '') + '</tbody></table></div>' +
       '<div class="card coach"><h4>📝 Coach’s note</h4>' + coachNote(ms, t, goal).map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('') + '</div></main>' + tabs('stats');
+  }
+  function scopeSeg(sc) {
+    var cur = psOn() ? 'ps' : sc;
+    return '<div class="seg scope">' + scopeOpts().map(function (x) { return '<button class="' + (cur === x[0] ? 'on' : '') + '" data-act="scope" data-s="' + esc(x[0]) + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
+  }
+  /* ---------- My PS: my own sales figures, saved every morning by the owner's account (bot or by hand) ---------- */
+  var PS_LIST = [['anp', 'ANP', 'rm'], ['sanp', 'SANP', 'rm'], ['noc', 'NOC', 'n'], ['pfylp', 'PFYLP', 'rm'], ['qfylp', 'QFYLP', 'rm'], ['cpd', 'CPD hours', 'h'], ['pr', 'PR', 'pc']];
+  function psFmt(v, f) { if (v === null || v === undefined || v === '') return '–'; return f === 'rm' ? rm(v) : f === 'pc' ? money(v) + '%' : money(v); }
+  function psWhen(iso) { if (!iso) return ''; var d = new Date(iso); return d.toLocaleTimeString('en-MY', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '').toLowerCase() + ', ' + d.toLocaleDateString('en-MY', {weekday: 'short', day: 'numeric', month: 'short'}); }
+  function psCard() {
+    var ps = S.data.ps, owner = me().owner, top = '<div class="card ps"><h4>My PS' + (ps && ps.label ? ' · ' + esc(ps.label) : '') + '</h4>' + scopeSeg('ps');
+    var tools = owner ? '<p class="unitlink"><a class="link" href="#/psupload">📥 Update everyone’s figures</a>' + (me().owner && S.data.psLast && S.data.psLast.at ? ' <span class="tiny muted">· last saved ' + esc(psWhen(S.data.psLast.at)) + ' for ' + S.data.psLast.n + '</span>' : '') + '</p>' : '';
+    if (!ps || !ps.vals) return top + tools + '<p class="empty">No figures yet. Your ANP, SANP, NOC, PFYLP, QFYLP, CPD hours and PR show here every morning by 7am.</p></div>';
+    var today = new Date(ps.at).toDateString() === new Date().toDateString();
+    var tiles = PS_LIST.map(function (x) {
+      var v = ps.vals[x[0]], pv = ps.prev && ps.prev[x[0]], ch = '';
+      if (v != null && pv != null && v !== pv) { var dlt = Math.round((v - pv) * 100) / 100; ch = '<em class="' + (dlt > 0 ? 'up' : 'down') + '">' + (dlt > 0 ? '▲ +' : '▼ ') + psFmt(Math.abs(dlt) * (dlt > 0 ? 1 : -1), x[2]).replace('RM-', '-RM') + '</em>'; }
+      return '<div class="kpi ps-' + x[0] + '"><small>' + x[1] + '</small><b>' + psFmt(v, x[2]) + '</b>' + (ch || '<span>&nbsp;</span>') + '</div>';
+    }).join('');
+    return top + tools + '<div class="pstiles">' + tiles + '</div>' +
+      '<p class="tiny muted">' + (today ? '✅ Updated ' : '⏳ Last updated ') + esc(psWhen(ps.at)) + (ps.prev ? ' · ▲▼ = change since ' + esc(psWhen(ps.prevAt)) : '') + '. Only you see your figures.</p></div>';
+  }
+  function psUploadScreen() {
+    if (!me().owner) return topbar('Update My PS', {back: '#/stats'}) + '<main><p class="empty">Only the owner’s account can update everyone’s figures.</p></main>';
+    var r = S.psRes, last = S.data.psLast;
+    var opts = members().filter(function (m) { return m.active !== false; }).sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>'; }).join('');
+    return topbar('Update My PS', {back: '#/stats'}) + '<main>' +
+      '<div class="card"><h4>📥 Everyone’s figures for today</h4><p class="tiny muted">Paste the table copied from ePartner (one agent per line). Columns found by their titles: Name, ANP, SANP, NOC, PFYLP, QFYLP, CPD hours, PR. With no title row the order must be exactly that. Tab, comma, | or JSON all work. Each agent then sees only their own row in Activity → My PS.</p>' +
+      (last && last.at ? '<p class="tiny">Last saved: <b>' + esc(psWhen(last.at)) + '</b> for ' + last.n + ' agent' + (last.n === 1 ? '' : 's') + '.</p>' : '') +
+      '<label>What these figures cover (optional)<input id="ps-label" name="pslabel" placeholder="e.g. Year to date 2026" value="' + esc(LS.get('psLabel', '')) + '"></label>' +
+      '<label>Table<textarea id="ps-paste" name="pspaste" rows="10" placeholder="Name&#9;ANP&#9;SANP&#9;NOC&#9;PFYLP&#9;QFYLP&#9;CPD hours&#9;PR\nTAN KAH YEE&#9;3600&#9;1200&#9;1&#9;3000&#9;2500&#9;12.5&#9;92%" style="font-family:monospace;font-size:13px"></textarea></label>' +
+      '<div class="row"><button class="btn primary big" id="ps-save" data-act="pssave">Save figures</button></div>' +
+      '<div id="ps-result" aria-live="polite">' + (r ? psResultHtml(r, opts) : '') + '</div></div></main>';
+  }
+  function psResultHtml(r, opts) {
+    var h = '<p class="' + (r.saved ? 'ok-t' : 'warn-t') + '" id="ps-status" data-saved="' + r.saved + '" data-unmatched="' + r.unmatched.length + '">' + (r.saved ? '✅ Saved for ' + r.saved + ' agent' + (r.saved === 1 ? '' : 's') : 'Nothing saved') + (r.unmatched.length ? ' · ' + r.unmatched.length + ' name' + (r.unmatched.length === 1 ? '' : 's') + ' not matched' : '') + '</p>';
+    if (r.unmatched.length) h += '<p class="tiny muted">Choose who each name is. The app remembers it, so tomorrow these match by themselves.</p>' + r.unmatched.map(function (n, i) { return '<label>' + esc(n) + '<select data-psname="' + esc(n) + '"><option value="">Skip (not in the team)</option>' + opts + '</select></label>'; }).join('') + '<div class="row"><button class="btn" data-act="pslink">Save these names</button></div>';
+    return h;
   }
   function kpi(k, v, l) { return '<div class="kpi"><small>' + k + '</small><b>' + v + '</b><span>' + l + '</span></div>'; }
   function reportRows() {
@@ -2896,6 +2937,7 @@
     else if (parts[0] === 'voicecheck') html = voiceCheckScreen();
     else if (parts[0] === 'search') { html = searchScreen(); setTimeout(searchMount, 0); }
     else if (parts[0] === 'besttime') html = bestTimeScreen();
+    else if (parts[0] === 'psupload') html = psUploadScreen();
     else if (parts[0] === 'themes') html = themesScreen();
     else if (parts[0] === 'report') html = reportScreen(parts[1]);
     else html = calendarScreen();
@@ -3036,6 +3078,21 @@
     }
     if (a === 'goto-day') { var gk = b.dataset.k, gp = P(keyMs(gk)); S.sel = gk; S.dayView = gk; S.agWeek = mondayOf(gk); S.cursor = {y: gp.y, m: gp.m}; if (route() === '/' || route() === '') render(); else location.hash = '#/'; return quietSync(); }
     if (a === 'scope') { S.statsScope = b.dataset.s; LS.set('statsScope', S.statsScope); return render(); }
+    if (a === 'pssave' || a === 'pslink') {
+      var pt = document.getElementById('ps-paste'), pl = document.getElementById('ps-label');
+      var links = {}; document.querySelectorAll('select[data-psname]').forEach(function (x) { if (x.value) links[x.dataset.psname] = x.value; });
+      var text = a === 'pslink' ? S.psText : (pt && pt.value || '');
+      if (a === 'pslink' && !Object.keys(links).length) return toast('Choose a name first, or leave them skipped.');
+      var rows = C.psParse(text);
+      if (!rows.length) { toast('No figures found. Paste the table with one agent per line.', 'bad'); if (pt) { pt.classList.add('shake'); setTimeout(function () { pt.classList.remove('shake'); }, 400); } return; }
+      if (pl) LS.set('psLabel', pl.value.trim());
+      b.disabled = true;
+      return api('psput', {rows: a === 'pslink' ? rows.filter(function (r) { return links[r.name]; }) : rows, links: links, label: pl ? pl.value.trim() : LS.get('psLabel', '')}).then(function (r) {
+        S.psText = text; S.psRes = a === 'pslink' ? {saved: r.saved, unmatched: S.psRes.unmatched.filter(function (n) { return !links[n]; }), matched: r.matched} : r;
+        toast('✅ Saved for ' + r.saved + ' agent' + (r.saved === 1 ? '' : 's'), 'good');
+        return quietSync(true).then(function () { render(); }, function () { render(); });
+      }, function (e) { b.disabled = false; toast(errText(e), 'bad'); });
+    }
     if (a === 'period') { S.statsPeriod = b.dataset.p; LS.set('statsPeriod', S.statsPeriod); return render(); }
     if (a === 'report') return copyReport();
     if (a === 'csv') return downloadCsv();

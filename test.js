@@ -1086,5 +1086,41 @@ function fresh() {
   ok(r.me.id === myId && r.me.leader === true, 'then phone + email + PIN signs straight into their own leader account');
 }
 
+
+/* ---------- My PS: owner saves everyone's daily figures, each agent sees only their own ---------- */
+{
+  const s = memStore(); s.setNow(NOW);
+  const h = q => CORE.handle(q, s);
+  const kj = h({op: 'signin', code: 'test-leader-code', name: 'Wong Kah Jian', pin: '1234', create: true});
+  const ky = h({op: 'signin', code: 'test-team', name: 'Tan Kah Yee', pin: '1111', create: true});
+  const mj = h({op: 'signin', code: 'test-team', name: 'Lim May Jing', pin: '2222', create: true});
+  const al = h({op: 'signin', code: 'test-leader-code', name: 'Alicia Tan', pin: '3333', create: true});
+  const text = 'Agent Name\tANP\tSANP\tNOC\tPFYLP\tQFYLP\tCPD Hours\tPR\nTAN KAH YEE\tRM 3,600.00\t1,200\t1\t3,000\t2,500\t12.5\t92.3%\nLIM MAY JING\t0\t0\t0\t0\t0\t4\t88%\nSOMEONE NEW\t100\t0\t1\t0\t0\t0\t0';
+  throws(() => h({op: 'psput', token: ky.token, text}), 'owner_only', 'My PS: an agent cannot save figures');
+  throws(() => h({op: 'psput', token: al.token, text}), 'owner_only', 'My PS: another leader cannot save figures');
+  const r = h({op: 'psput', token: kj.token, text, label: 'Year to date'});
+  ok(r.saved === 2 && r.unmatched.length === 1 && r.unmatched[0] === 'SOMEONE NEW', 'My PS: ePartner names matched to members, unknown name listed');
+  const a = h({op: 'sync', token: ky.token, force: true});
+  ok(a.ps && a.ps.vals.anp === 3600 && a.ps.vals.pr === 92.3 && a.ps.vals.cpd === 12.5 && a.ps.label === 'Year to date', 'My PS: the agent gets their own figures');
+  ok(!/"pr":88/.test(JSON.stringify(a)), 'My PS: another agent\'s figures never reach this phone');
+  ok(h({op: 'sync', token: mj.token, force: true}).ps.vals.pr === 88, 'My PS: each agent gets their own row');
+  ok(a.psLast === null, 'My PS: agents do not get the upload summary');
+  ok(h({op: 'sync', token: al.token, force: true}).ps === null, 'My PS: a member with no figures gets none');
+  ok(h({op: 'sync', token: kj.token, force: true}).psLast.n === 2, 'My PS: the owner sees when figures were last saved');
+  const r2 = h({op: 'psput', token: kj.token, text: 'SOMEONE NEW, 100, 0, 1, 0, 0, 0, 0', links: {'SOMEONE NEW': al.me.id}});
+  ok(r2.saved === 1 && h({op: 'sync', token: al.token, force: true}).ps.vals.anp === 100, 'My PS: a name linked by hand is saved');
+  ok(h({op: 'psput', token: kj.token, text: 'Someone New\t150\t0\t1\t0\t0\t0\t0'}).saved === 1, 'My PS: the hand link is remembered next time');
+  s.setNow(NOW + D);
+  h({op: 'psput', token: kj.token, text: 'Tan Kah Yee\t5000\t1500\t2\t4000\t3000\t14\t93'});
+  const b = h({op: 'sync', token: ky.token, force: true}).ps;
+  ok(b.vals.anp === 5000 && b.prev && b.prev.anp === 3600, 'My PS: a new day keeps yesterday for the change');
+  h({op: 'psput', token: kj.token, text: 'Tan Kah Yee\t5100\t1500\t2\t4000\t3000\t14\t93'});
+  ok(h({op: 'sync', token: ky.token, force: true}).ps.prev.anp === 3600, 'My PS: a second save the same day keeps yesterday as before');
+  ok(CORE.psParse('[{"name":"KY","ANP":3600,"CPD Hours":3}]')[0].vals.cpd === 3, 'My PS: JSON from a bot is read');
+  ok(CORE.psParse('Name|ANP|NOC\n| Tan Kah Yee | 1,000 | 2 |')[0].vals.noc === 2, 'My PS: | table with a header picks columns by name');
+  ok(CORE.psMatch('Kah Yee', s.load('members'), {}) === ky.me.id, 'My PS: part of a full name matches when only one member fits');
+  ok(CORE.psMatch('Tan', s.load('members'), {}) === '', 'My PS: a name that fits two members is not guessed');
+}
+
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
