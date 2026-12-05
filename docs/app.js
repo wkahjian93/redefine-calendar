@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '95';
+  var APP_VERSION = '96';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -556,9 +556,98 @@
     var root = document.getElementById('modal-root');
     root.innerHTML = '<div class="scrim" data-act="close-modal"></div><div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
     root.className = 'open'; document.body.classList.add('locked');
-    if (onMount) onMount(root.querySelector('.sheet'));
+    var sh = root.querySelector('.sheet');
+    if (onMount) onMount(sh);
+    var scr = root.querySelector('.scrim'); if (scr && scr.dataset.act === 'close-modal' && sh === root.querySelector('.sheet')) sh.classList.add('can-swipe');
+    segPills();
   }
-  function closeModal() { var r = document.getElementById('modal-root'); r.className = ''; r.innerHTML = ''; document.body.classList.remove('locked'); }
+  /* closing slides the sheet down: a copy of it animates out on its own layer, so the real modal is empty at once
+     (code that closes one box and opens the next straight away keeps working) */
+  function closeModal() {
+    var r = document.getElementById('modal-root'), sh = r.querySelector('.sheet');
+    if (sh && r.className === 'open' && !reducedMotion()) {
+      var g = document.createElement('div'); g.className = 'modal-ghost'; g.setAttribute('aria-hidden', 'true');
+      var cs = sh.cloneNode(true), sc = r.querySelector('.scrim'), top = sh.scrollTop, cur = sh.style.transform;
+      cs.classList.remove('dragging', 'snap'); cs.style.transform = '';
+      if (sc) { var sc2 = sc.cloneNode(false); sc2.style.opacity = sc.style.opacity; g.appendChild(sc2); }
+      g.appendChild(cs); document.body.appendChild(g); cs.scrollTop = top;
+      if (cur) { cs.style.animation = 'none'; cs.style.transform = cur; cs.offsetWidth; cs.style.transition = 'transform .3s cubic-bezier(.32,.72,0,1)'; cs.style.transform = 'translate3d(0,105%,0)'; }
+      setTimeout(function () { g.remove(); }, 360);
+    }
+    r.className = ''; r.innerHTML = ''; document.body.classList.remove('locked');
+  }
+  function reducedMotion() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  /* ---------- iPhone feel: a pill slides between the choices of every segmented control ---------- */
+  var SEGX = {};
+  function segPills() {
+    document.querySelectorAll('.seg').forEach(function (seg, i) {
+      var on = seg.querySelector(':scope > button.on'), pill = seg.querySelector(':scope > .seg-pill');
+      var key = (seg.closest('.sheet') ? 'm' : 'p') + i + ':' + ((seg.querySelector(':scope > button') || {dataset: {}}).dataset.act || '');
+      if (!on) { if (pill) pill.remove(); seg.classList.remove('pilled'); return; }
+      var box = {x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight};
+      if (!box.w) return;
+      var fresh = !pill;
+      if (fresh) { pill = document.createElement('i'); pill.className = 'seg-pill'; seg.insertBefore(pill, seg.firstChild); seg.classList.add('pilled'); }
+      var last = SEGX[key], place = function (b, anim) { pill.style.transition = anim ? '' : 'none'; pill.style.width = b.w + 'px'; pill.style.height = b.h + 'px'; pill.style.transform = 'translate3d(' + b.x + 'px,' + b.y + 'px,0)'; };
+      if (fresh && last && (last.x !== box.x || last.y !== box.y) && !reducedMotion()) { place(last, false); pill.offsetWidth; place(box, true); }
+      else place(box, !fresh);
+      SEGX[key] = box;
+    });
+  }
+  window.addEventListener('resize', function () { SEGX = {}; document.querySelectorAll('.seg-pill').forEach(function (p) { p.remove(); }); segPills(); });
+  document.addEventListener('click', function () { requestAnimationFrame(segPills); });   // boxes that flip their own buttons without a full redraw
+  /* ---------- swipe a sheet down to close it (only from the top of the sheet, like iPhone) ---------- */
+  var SW = null;
+  document.addEventListener('touchstart', function (ev) {
+    SW = null;
+    var sh = ev.target.closest && ev.target.closest('#modal-root .sheet.can-swipe'); if (!sh || ev.touches.length > 1 || innerWidth >= 760) return;
+    if (ev.target.closest('input, textarea, select, .chips, [data-noswipe]') || sh.scrollTop > 0) return;
+    SW = {sh: sh, y: ev.touches[0].clientY, x: ev.touches[0].clientX, t: Date.now(), dy: 0, on: false};
+  }, {passive: true});
+  document.addEventListener('touchmove', function (ev) {
+    if (!SW) return;
+    var dy = ev.touches[0].clientY - SW.y, dx = ev.touches[0].clientX - SW.x;
+    if (!SW.on) {
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || SW.sh.scrollTop > 0) { SW = null; return; }
+      SW.on = true; SW.sh.classList.remove('snap'); SW.sh.classList.add('dragging');
+    }
+    if (ev.cancelable) ev.preventDefault();
+    SW.dy = Math.max(0, dy); if (SW.sh.classList.contains('dirty')) SW.dy = Math.pow(SW.dy, .75);   // something typed: it stretches but won't close
+    SW.sh.style.transform = 'translate3d(0,' + SW.dy + 'px,0)';
+    var scr = document.querySelector('#modal-root .scrim'); if (scr) { scr.style.transition = 'none'; scr.style.opacity = String(Math.max(.15, 1 - SW.dy / (SW.sh.offsetHeight || 600))); }
+  }, {passive: false});
+  function sheetSwipeEnd() {
+    if (!SW) return; var s = SW; SW = null; if (!s.on) return;
+    var v = s.dy / Math.max(1, Date.now() - s.t), sh = s.sh;
+    sh.classList.remove('dragging');
+    if (!sh.classList.contains('dirty') && (s.dy > Math.min(140, sh.offsetHeight * .3) || (v > .5 && s.dy > 30))) return closeModal();
+    var scr = document.querySelector('#modal-root .scrim'); if (scr) { scr.style.transition = 'opacity .3s'; scr.style.opacity = ''; }
+    sh.classList.add('snap'); sh.style.transform = '';
+    setTimeout(function () { sh.classList.remove('snap'); }, 460);
+  }
+  document.addEventListener('input', function (ev) { var sh = ev.target.closest && ev.target.closest('#modal-root .sheet'); if (sh && /INPUT|TEXTAREA/.test(ev.target.tagName) && ev.target.type !== 'checkbox' && ev.target.type !== 'radio') sh.classList.add('dirty'); });
+  document.addEventListener('touchend', sheetSwipeEnd); document.addEventListener('touchcancel', sheetSwipeEnd);
+  document.addEventListener('touchstart', function () {}, {passive: true});   // lets iPhone show :active (the press-down look)
+  /* ---------- iPhone feel: screens push in from the right and slide back out ---------- */
+  var TABR = {'': 1, feed: 1, chat: 1, stats: 1, me: 1, todo: 1};
+  function navKind(from, to) {
+    var a = from.split('?')[0].split('/').filter(Boolean), b = to.split('?')[0].split('/').filter(Boolean);
+    var ta = TABR[a[0] || ''] && a.length <= 1, tb = TABR[b[0] || ''] && b.length <= 1;
+    if (ta && tb) return 'fade';
+    if (ta) return 'push'; if (tb) return 'back';
+    if (a[0] === b[0]) return b.length > a.length ? 'push' : b.length < a.length ? 'back' : 'fade';
+    return b[0] === 'e' ? 'push' : a[0] === 'e' ? 'back' : 'push';
+  }
+  function withMotion(kind, fn) {
+    if (!document.startViewTransition || reducedMotion() || document.hidden || !kind) return fn();
+    var de = document.documentElement; de.dataset.nav = kind;
+    try {
+      var vt = document.startViewTransition(fn);
+      vt.ready.catch(function () {}); vt.updateCallbackDone.catch(function () {});
+      vt.finished.then(function () { if (de.dataset.nav === kind) delete de.dataset.nav; }, function () { delete de.dataset.nav; });
+    } catch (e) { delete de.dataset.nav; fn(); }
+  }
   function chooseBox(title, text, a, b) {   // resolves 'a', 'b' or null (cancel)
     return new Promise(function (ok) {
       modal('<h3>' + esc(title) + '</h3><p class="muted">' + esc(text) + '</p><div class="choose"><button class="btn primary big" data-x="a">' + esc(a) + '</button><button class="btn big" data-x="b">' + esc(b) + '</button><button class="btn ghost" data-x="no">Cancel</button></div>', function (sh) {
@@ -1571,14 +1660,14 @@
     if (track.querySelector('.page[data-s="' + step + '"]')) return;
     var d = document.createElement('div'); d.className = 'page side'; d.dataset.s = step; d.style.left = (step * 100) + '%'; d.innerHTML = neighbourHtml(step); track.appendChild(d);
   }
-  function pgSet(x, anim) { var t = PG.track; if (!t) return; t.style.transition = anim ? 'transform .24s cubic-bezier(.2,.7,.3,1)' : 'none'; t.style.transform = x ? 'translate3d(' + x + 'px,0,0)' : ''; }
+  function pgSet(x, anim) { var t = PG.track; if (!t) return; t.style.transition = anim ? 'transform .34s cubic-bezier(.32,.72,0,1)' : 'none'; t.style.transform = x ? 'translate3d(' + x + 'px,0,0)' : ''; }
   function slideTo(step) {   // used by ‹ › and by a finished swipe
     var t = document.getElementById('ptrack');
     if (!t || !window.matchMedia || matchMedia('(prefers-reduced-motion: reduce)').matches) return commitStep(step);
     PG.track = t; PG.drag = true; PG.top0 = $scroll.scrollTop; pgAdd(t, step);
     var w = t.parentNode.offsetWidth, done = false, fin = function () { if (done) return; done = true; commitStep(step); };
     requestAnimationFrame(function () { pgSet(-step * w, true); });
-    t.addEventListener('transitionend', fin, {once: true}); setTimeout(fin, 400);
+    t.addEventListener('transitionend', fin, {once: true}); setTimeout(fin, 480);
   }
   function scrollToToday() {
     var r = document.getElementById('ag-' + dayKey(Date.now())), h = document.querySelector('.calhead');
@@ -2814,7 +2903,7 @@
     var chipsEl = $app.querySelector('.chips'), chipsX = chipsEl ? chipsEl.scrollLeft : 0;
     $app.innerHTML = html; lastRoute = r;
     if (chipsX) { var ch2 = $app.querySelector('.chips'); if (ch2) ch2.scrollLeft = chipsX; }
-    $scroll.scrollTop = y; markMicBusy(); if (S.view === 'agenda' && !parts[0]) { placeNowLine(); if (S.wantNow > Date.now()) scrollToNow(); }
+    $scroll.scrollTop = y; markMicBusy(); segPills(); if (S.view === 'agenda' && !parts[0]) { placeNowLine(); if (S.wantNow > Date.now()) scrollToNow(); }
     if (parts[0] === 'e' && parts[2] === 'c' && y === 0) { var cm = $app.querySelector('.comments'); if (cm) setTimeout(function () { cm.scrollIntoView({block: 'start'}); }, 30); }
   }
 
@@ -2906,7 +2995,7 @@
       var go = function () { return send('partner', {action: pa, id: pid}, {request: 'Request sent 💌', accept: 'Linked 💑', decline: 'Declined', cancel: 'Request cancelled', unlink: 'Unlinked'}[pa]); };
       return pmsg ? confirmBox('Partner calendar', pmsg, pa === 'unlink' ? 'Unlink' : 'Yes', pa === 'unlink').then(function (y) { if (y) go(); }) : go();
     }
-    if (a === 'view') { S.view = b.dataset.v; LS.set('view', S.view); if (S.view === 'agenda') S.agWeek = mondayOf(S.sel || today); if (S.view === 'day' && !S.dayView) S.dayView = S.sel || today; return render(); }
+    if (a === 'view') { if (S.view === b.dataset.v) return; S.view = b.dataset.v; LS.set('view', S.view); if (S.view === 'agenda') S.agWeek = mondayOf(S.sel || today); if (S.view === 'day' && !S.dayView) S.dayView = S.sel || today; return withMotion('fade', render); }
     if (a === 'sel' && S.view === 'month' && S.sel === b.dataset.k) return openDay(b.dataset.k);
     if (a === 'sel') { S.sel = b.dataset.k; var p = P(keyMs(S.sel)); if (p.m !== S.cursor.m) { S.cursor = {y: p.y, m: p.m}; quietSync(); } return render(); }
     if (a === 'month') return slideTo(+b.dataset.d);
@@ -3111,7 +3200,7 @@
     if (ev.type === 'touchend' && (Math.abs(dx) > s.w * 0.22 || (Math.abs(v) > 0.45 && Math.abs(dx) > 30))) step = dx < 0 ? 1 : -1;   // swipe left = next month / week / day
     if (!step) { pgSet(0, true); setTimeout(function () { PG.drag = false; if (S.renderLater) { S.renderLater = false; render(); } }, 260); return; }
     var done = false, fin = function () { if (done) return; done = true; commitStep(step); };
-    pgSet(-step * s.w, true); s.track.addEventListener('transitionend', fin, {once: true}); setTimeout(fin, 400);
+    pgSet(-step * s.w, true); s.track.addEventListener('transitionend', fin, {once: true}); setTimeout(fin, 480);
   }
   document.addEventListener('touchend', swipeEnd, {passive: true});
   /* ---------- Pinch the Month view, like the iPhone Calendar: pinch out = more detail, pinch in = less.
@@ -3197,7 +3286,7 @@
     clearTimeout(wheelT); wheelT = setTimeout(function () { if (PZ && !PZ.touch) zoomEnd(); }, 160);
   }, {passive: false});
   document.addEventListener('touchcancel', swipeEnd, {passive: true});
-  window.addEventListener('hashchange', function () { closeModal(); render(); });
+  window.addEventListener('hashchange', function () { var from = lastRoute, to = route(); closeModal(); if (from === to || !S.data || !S.token) return render(); withMotion(navKind(from, to), render); });
   /* Phones keep home-screen apps paused in memory, so an update would only arrive after swiping the app away.
      Instead: whenever the app comes back on screen, check for a newer version and reload (never mid-typing / with a form open). */
   function checkUpdate() {
