@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '97';
+  var APP_VERSION = '98';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -60,17 +60,17 @@
   function statsScopes() {
     var r = myRank(), my = me().id;
     if (r === 'gm') return [['all', 'Whole group']].concat(heads().map(function (h) { return ['u:' + h.id, h.id === my ? 'My unit' : shortName(h) + ' unit']; }));
-    if (r === 'um') return [['u:' + my, 'My unit'], ['all', 'Whole team']];
+    if (r === 'um') return [['all', 'Whole group'], ['u:' + my, 'My unit']];
     return null;
   }
   function statsScope() { var o = statsScopes(); if (!o) return 'all'; var s = S.statsScope || LS.get('statsScope', ''); return o.some(function (x) { return x[0] === s; }) ? s : o[0][0]; }
-  /* the Activity switch: the leader's group / unit choices (or "Team board" for an agent) + My PS */
-  function scopeOpts() { return (statsScopes() || [['all', 'Team board']]).concat([['ps', 'My PS']]); }
+  /* the Activity switch by rank: GM = Whole group + every unit + My PS; UM = Whole group + My unit + My PS; agent = Whole group + My PS */
+  function scopeOpts() { return (statsScopes() || [['all', 'Whole group']]).concat([['ps', 'My PS']]); }
   function psOn() { return (S.statsScope || LS.get('statsScope', '')) === 'ps'; }
-  function scopeName(sc) { var o = statsScopes(); var x = o && o.filter(function (y) { return y[0] === sc; })[0]; return x ? x[1] : 'Team board'; }
+  function scopeName(sc) { var o = statsScopes(); var x = o && o.filter(function (y) { return y[0] === sc; })[0]; return x ? x[1] : 'Whole group'; }
   function inScope(m, sc) { return sc === 'all' || unitOf(m) === sc.slice(2); }
-  function seeDetail(sc) { var r = myRank(); if (r === 'gm') return true; if (r === 'um') return sc === 'u:' + me().id; return isLeader(); }
-  function totLabel(sc) { return sc !== 'all' ? 'Unit total' : myRank() === 'gm' ? 'Group total' : 'Team total'; }
+  function seeDetail(sc) { var r = myRank(); if (r === 'gm') return true; if (r === 'um') return sc === 'u:' + me().id; return false; }   // by rank only: a leader with no GM/UM rank sees what an agent sees
+  function totLabel(sc) { return sc !== 'all' ? 'Unit total' : 'Group total'; }
   function unitTitle(sc) { return shortName(mem(sc.slice(2))) + ' unit'; }
   function shortName(m) { return (m && (m.short || C.defaultShort(m.name))) || '?'; }
   function initials(n) { return String(n || '?').split(/\s+/).map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase(); }
