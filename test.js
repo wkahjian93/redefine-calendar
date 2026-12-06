@@ -1122,5 +1122,29 @@ function fresh() {
   ok(CORE.psMatch('Tan', s.load('members'), {}) === '', 'My PS: a name that fits two members is not guessed');
 }
 
+
+/* ---------- My figure lists: GM sees everyone, UM sees their own unit, agent sees only their own ---------- */
+{
+  const s = memStore(); s.setNow(NOW);
+  const h = q => CORE.handle(q, s);
+  const gm = h({op: 'signin', code: 'test-leader-code', name: 'Wong Kah Jian', pin: '1234', create: true});
+  const um = h({op: 'signin', code: 'test-leader-code', name: 'Isabel Lee', pin: '1234', create: true});
+  const a1 = h({op: 'signin', code: 'test-team', name: 'Tan Kah Yee', pin: '1111', create: true});
+  const a2 = h({op: 'signin', code: 'test-team', name: 'Lim May Jing', pin: '2222', create: true});
+  const a3 = h({op: 'signin', code: 'test-team', name: 'Ong Jun Hui', pin: '3333', create: true});
+  h({op: 'member', token: gm.token, id: a1.me.id, unit: um.me.id});
+  h({op: 'member', token: gm.token, id: a2.me.id, unit: um.me.id});
+  h({op: 'member', token: gm.token, id: a3.me.id, unit: gm.me.id});
+  h({op: 'psput', token: gm.token, text: 'Wong Kah Jian\t9000\t3000\t4\t7000\t6500\t20\t95\nIsabel Lee\t8000\t2000\t3\t6000\t5000\t15\t93\nTan Kah Yee\t3600\t1200\t1\t3000\t2500\t12\t92\nLim May Jing\t1000\t500\t1\t800\t700\t4\t88\nOng Jun Hui\t5000\t1500\t2\t4000\t3500\t10\t90'});
+  const g = h({op: 'sync', token: gm.token, force: true});
+  ok(g.psTeam && g.psTeam.length === 5, 'My figure: the GM gets everyone\'s figures');
+  const u = h({op: 'sync', token: um.token, force: true});
+  const uIds = (u.psTeam || []).map(x => x.id).sort();
+  ok(uIds.length === 3 && uIds.join() === [um.me.id, a1.me.id, a2.me.id].sort().join(), 'My figure: a UM gets themselves + their own unit only');
+  ok(!JSON.stringify(u).includes('"anp":5000') && !JSON.stringify(u).includes('"anp":9000'), 'My figure: a UM never gets GM-direct agents or the GM');
+  const ag = h({op: 'sync', token: a1.token, force: true});
+  ok(ag.psTeam === null && ag.ps.vals.anp === 3600 && !JSON.stringify(ag).includes('"anp":1000'), 'My figure: an agent gets only their own figures');
+}
+
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

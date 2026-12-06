@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '98';
+  var APP_VERSION = '99';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -64,8 +64,8 @@
     return null;
   }
   function statsScope() { var o = statsScopes(); if (!o) return 'all'; var s = S.statsScope || LS.get('statsScope', ''); return o.some(function (x) { return x[0] === s; }) ? s : o[0][0]; }
-  /* the Activity switch by rank: GM = Whole group + every unit + My PS; UM = Whole group + My unit + My PS; agent = Whole group + My PS */
-  function scopeOpts() { return (statsScopes() || [['all', 'Whole group']]).concat([['ps', 'My PS']]); }
+  /* the Activity switch by rank: GM = Whole group + every unit + My figure; UM = Whole group + My unit + My figure; agent = Whole group + My figure */
+  function scopeOpts() { return (statsScopes() || [['all', 'Whole group']]).concat([['ps', 'My figure']]); }
   function psOn() { return (S.statsScope || LS.get('statsScope', '')) === 'ps'; }
   function scopeName(sc) { var o = statsScopes(); var x = o && o.filter(function (y) { return y[0] === sc; })[0]; return x ? x[1] : 'Whole group'; }
   function inScope(m, sc) { return sc === 'all' || unitOf(m) === sc.slice(2); }
@@ -2491,14 +2491,14 @@
     var cur = psOn() ? 'ps' : sc;
     return '<div class="seg scope">' + scopeOpts().map(function (x) { return '<button class="' + (cur === x[0] ? 'on' : '') + '" data-act="scope" data-s="' + esc(x[0]) + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
   }
-  /* ---------- My PS: my own sales figures, saved every morning by the owner's account (bot or by hand) ---------- */
+  /* ---------- My figure (was "My PS"): my own sales figures, saved every morning by the owner's account (bot or by hand) ---------- */
   var PS_LIST = [['anp', 'ANP', 'rm'], ['sanp', 'SANP', 'rm'], ['noc', 'NOC', 'n'], ['pfylp', 'PFYLP', 'rm'], ['qfylp', 'QFYLP', 'rm'], ['cpd', 'CPD hours', 'h'], ['pr', 'PR', 'pc']];
   function psFmt(v, f) { if (v === null || v === undefined || v === '') return '–'; return f === 'rm' ? rm(v) : f === 'pc' ? money(v) + '%' : money(v); }
   function psWhen(iso) { if (!iso) return ''; var d = new Date(iso); return d.toLocaleTimeString('en-MY', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '').toLowerCase() + ', ' + d.toLocaleDateString('en-MY', {weekday: 'short', day: 'numeric', month: 'short'}); }
   function psCard() {
-    var ps = S.data.ps, owner = me().owner, top = '<div class="card ps"><h4>My PS' + (ps && ps.label ? ' · ' + esc(ps.label) : '') + '</h4>' + scopeSeg('ps');
+    var ps = S.data.ps, owner = me().owner, top = '<div class="card ps"><h4>My figure' + (ps && ps.label ? ' · ' + esc(ps.label) : '') + '</h4>' + scopeSeg('ps');
     var tools = owner ? '<p class="unitlink"><a class="link" href="#/psupload">📥 Update everyone’s figures</a>' + (me().owner && S.data.psLast && S.data.psLast.at ? ' <span class="tiny muted">· last saved ' + esc(psWhen(S.data.psLast.at)) + ' for ' + S.data.psLast.n + '</span>' : '') + '</p>' : '';
-    if (!ps || !ps.vals) return top + tools + '<p class="empty">No figures yet. Your ANP, SANP, NOC, PFYLP, QFYLP, CPD hours and PR show here every morning by 7am.</p></div>';
+    if (!ps || !ps.vals) return top + tools + '<p class="empty">No figures yet. Your ANP, SANP, NOC, PFYLP, QFYLP, CPD hours and PR show here every morning by 7am.</p></div>' + figTeamCard();
     var today = new Date(ps.at).toDateString() === new Date().toDateString();
     var tiles = PS_LIST.map(function (x) {
       var v = ps.vals[x[0]], pv = ps.prev && ps.prev[x[0]], ch = '';
@@ -2506,14 +2506,35 @@
       return '<div class="kpi ps-' + x[0] + '"><small>' + x[1] + '</small><b>' + psFmt(v, x[2]) + '</b>' + (ch || '<span>&nbsp;</span>') + '</div>';
     }).join('');
     return top + tools + '<div class="pstiles">' + tiles + '</div>' +
-      '<p class="tiny muted">' + (today ? '✅ Updated ' : '⏳ Last updated ') + esc(psWhen(ps.at)) + (ps.prev ? ' · ▲▼ = change since ' + esc(psWhen(ps.prevAt)) : '') + '. Only you see your figures.</p></div>';
+      '<p class="tiny muted">' + (today ? '✅ Updated ' : '⏳ Last updated ') + esc(psWhen(ps.at)) + (ps.prev ? ' · ▲▼ = change since ' + esc(psWhen(ps.prevAt)) : '') + '. Seen only by you, your UM and the GM.</p></div>' + figTeamCard();
+  }
+  /* GM: everyone (Whole group or one unit); UM: their own unit. The server only sends what this rank may see. */
+  var FIG_COLS = [['anp', 'ANP'], ['sanp', 'SANP'], ['qfylp', 'QFYLP'], ['pfylp', 'PFYLP'], ['noc', 'NOC'], ['pr', 'PR']];
+  function figTeamCard() {
+    var team = S.data.psTeam; if (!team) return '';
+    var r = myRank(), my = me().id, by = {}; team.forEach(function (x) { by[x.id] = x.vals || {}; });
+    var units = r === 'gm' ? [['all', 'Whole group']].concat(heads().map(function (h) { return ['u:' + h.id, h.id === my ? 'My unit' : shortName(h) + ' unit']; })) : null;
+    var sc = units ? (units.some(function (u) { return u[0] === S.figScope; }) ? S.figScope : 'all') : 'u:' + my;
+    var ms = members().filter(function (m) { return m.active !== false && (sc === 'all' ? true : unitOf(m) === sc.slice(2)); });
+    var rows = ms.map(function (m) { return {m: m, v: by[m.id] || null}; });
+    rows.sort(function (a, b) { return (b.v ? 1 : 0) - (a.v ? 1 : 0) || ((b.v && b.v.anp) || 0) - ((a.v && a.v.anp) || 0) || shortName(a.m).localeCompare(shortName(b.m)); });
+    var tot = {}; FIG_COLS.forEach(function (c) { tot[c[0]] = 0; }); rows.forEach(function (x) { if (x.v) FIG_COLS.forEach(function (c) { if (c[0] !== 'pr') tot[c[0]] += +x.v[c[0]] || 0; }); });
+    var cell = function (v, k) { return v == null || v === '' ? '–' : k === 'pr' ? money(v) + '%' : money(v); };
+    var title = units ? (sc === 'all' ? 'Whole group' : units.filter(function (u) { return u[0] === sc; })[0][1]) : 'My unit';
+    var missing = rows.filter(function (x) { return !x.v; }).length;
+    return '<div class="card figteam"><h4>' + esc(title) + ' · figures' + (S.data.ps && S.data.ps.label ? ' · ' + esc(S.data.ps.label) : '') + '</h4>' +
+      (units && units.length > 1 ? '<div class="chips figunits">' + units.map(function (u) { return '<button class="chip' + (sc === u[0] ? ' on' : '') + '" data-act="figscope" data-s="' + esc(u[0]) + '">' + esc(u[1]) + '</button>'; }).join('') + '</div>' : '') +
+      '<div class="tablewrap"><table class="board fig"><thead><tr><th>#</th><th class="l">Agent</th>' + FIG_COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rows.map(function (x, i) { var you = x.m.id === my; return '<tr class="' + (you ? 'you' : '') + (x.v ? '' : ' nofig') + '"><td>' + (i + 1) + '</td><td class="l">' + avatar(x.m, 'xs') + ' ' + esc(you ? 'Me' : shortName(x.m)) + '</td>' + FIG_COLS.map(function (c) { return '<td>' + (x.v ? cell(x.v[c[0]], c[0]) : '–') + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '<tr class="tot"><td></td><td class="l">' + (sc === 'all' ? 'Group total' : 'Unit total') + '</td>' + FIG_COLS.map(function (c) { return '<td>' + (c[0] === 'pr' ? '' : money(Math.round(tot[c[0]] * 100) / 100)) + '</td>'; }).join('') + '</tr>' +
+      '</tbody></table></div><p class="tiny muted">RM figures as saved from ePartner' + (missing ? ' · ' + missing + ' with no figures yet (–)' : '') + '. PR has no total.</p></div>';
   }
   function psUploadScreen() {
-    if (!me().owner) return topbar('Update My PS', {back: '#/stats'}) + '<main><p class="empty">Only the owner’s account can update everyone’s figures.</p></main>';
+    if (!me().owner) return topbar('Update figures', {back: '#/stats'}) + '<main><p class="empty">Only the owner’s account can update everyone’s figures.</p></main>';
     var r = S.psRes, last = S.data.psLast;
     var opts = members().filter(function (m) { return m.active !== false; }).sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>'; }).join('');
-    return topbar('Update My PS', {back: '#/stats'}) + '<main>' +
-      '<div class="card"><h4>📥 Everyone’s figures for today</h4><p class="tiny muted">Paste the table copied from ePartner (one agent per line). Columns found by their titles: Name, ANP, SANP, NOC, PFYLP, QFYLP, CPD hours, PR. With no title row the order must be exactly that. Tab, comma, | or JSON all work. Each agent then sees only their own row in Activity → My PS.</p>' +
+    return topbar('Update figures', {back: '#/stats'}) + '<main>' +
+      '<div class="card"><h4>📥 Everyone’s figures for today</h4><p class="tiny muted">Paste the table copied from ePartner (one agent per line). Columns found by their titles: Name, ANP, SANP, NOC, PFYLP, QFYLP, CPD hours, PR. With no title row the order must be exactly that. Tab, comma, | or JSON all work. Each agent then sees only their own row in Activity → My figure.</p>' +
       (last && last.at ? '<p class="tiny">Last saved: <b>' + esc(psWhen(last.at)) + '</b> for ' + last.n + ' agent' + (last.n === 1 ? '' : 's') + '.</p>' : '') +
       '<label>What these figures cover (optional)<input id="ps-label" name="pslabel" placeholder="e.g. Year to date 2026" value="' + esc(LS.get('psLabel', '')) + '"></label>' +
       '<label>Table<textarea id="ps-paste" name="pspaste" rows="10" placeholder="Name&#9;ANP&#9;SANP&#9;NOC&#9;PFYLP&#9;QFYLP&#9;CPD hours&#9;PR\nTAN KAH YEE&#9;3600&#9;1200&#9;1&#9;3000&#9;2500&#9;12.5&#9;92%" style="font-family:monospace;font-size:13px"></textarea></label>' +
@@ -3078,6 +3099,7 @@
     }
     if (a === 'goto-day') { var gk = b.dataset.k, gp = P(keyMs(gk)); S.sel = gk; S.dayView = gk; S.agWeek = mondayOf(gk); S.cursor = {y: gp.y, m: gp.m}; if (route() === '/' || route() === '') render(); else location.hash = '#/'; return quietSync(); }
     if (a === 'scope') { S.statsScope = b.dataset.s; LS.set('statsScope', S.statsScope); return render(); }
+    if (a === 'figscope') { S.figScope = b.dataset.s; return render(); }
     if (a === 'pssave' || a === 'pslink') {
       var pt = document.getElementById('ps-paste'), pl = document.getElementById('ps-label');
       var links = {}; document.querySelectorAll('select[data-psname]').forEach(function (x) { if (x.value) links[x.dataset.psname] = x.value; });

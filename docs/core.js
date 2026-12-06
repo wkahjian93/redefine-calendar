@@ -361,7 +361,7 @@ var CORE = (function () {
       members: members.filter(function (m) { return String(m.active) !== 'false' || leader; }).map(function (m) {
         var o = {id: m.id, name: m.name, short: shortOf(m), role: m.role, color: m.color, active: String(m.active) !== 'false', partner: m.partner || '', photoV: m.photoV || '', bday: m.bday || '', rank: rankOf(m, oid), unit: m.unit || '', linked: !!m.central}; if (seeSeen(m)) o.seen = seen[m.id] || ''; return o;
       }),
-      ps: psMine(store, me), psLast: isOwner(me, store) ? psLast(store) : null,
+      ps: psMine(store, me), psTeam: psTeam(store, me, members, oid), psLast: isOwner(me, store) ? psLast(store) : null,
       events: events, msgs: evc.map(function (m) { return {id: m.id, to: m.to, from: m.from, kind: m.kind, text: m.text, created: m.created}; })
     };
   }
@@ -469,6 +469,15 @@ var CORE = (function () {
     if (!r || !r.vals) return null;
     var parse = function (t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
     return {vals: parse(r.vals), at: r.at || '', label: r.label || '', prev: parse(r.prev), prevAt: r.prevAt || ''};
+  }
+  /* Other people's figures, by rank (the server decides, never the phone):
+     GM = everyone; UM = the agents in their own unit; agent = nobody (only their own row, in psMine). */
+  function psTeam(store, me, members, oid) {
+    var r = rankOf(me, oid); if (r !== 'gm' && r !== 'um') return null;
+    var ok = {};
+    members.forEach(function (m) { if (r === 'gm' || m.id === me.id || (rankOf(m, oid) === '' && m.unit === me.id)) ok[m.id] = 1; });
+    var parse = function (t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+    return store.load('ps').filter(function (x) { return ok[x.memberId] && x.vals; }).map(function (x) { return {id: x.memberId, vals: parse(x.vals), at: x.at || ''}; });
   }
   function psLast(store) {
     var t = store.load('ps'), at = ''; t.forEach(function (r) { if (r.at > at) at = r.at; });

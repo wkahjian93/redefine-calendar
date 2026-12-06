@@ -818,6 +818,8 @@ button.confirm-bar { width: 100%; font: inherit; text-align: left; cursor: point
 .pstiles .kpi em { display: block; font-style: normal; font-size: 11px; font-weight: 700; }
 .pstiles .kpi em.up { color: var(--green); } .pstiles .kpi em.down { color: var(--bad); }
 @media (min-width: 560px) { .pstiles { grid-template-columns: repeat(3, 1fr); } }
+.figunits { margin-bottom: 8px; } .figunits .chip { padding: 5px 12px; }
+table.fig td, table.fig th { white-space: nowrap; } table.fig tr.nofig td { color: var(--muted); }
 
 /* ===== v96 depth + iPhone motion =====
    One easing family like iOS: --ease (quick out, soft landing) and --spring (tiny overshoot). Everything that moves uses them.
