@@ -126,7 +126,7 @@ You stay signed in on that phone for good, like WhatsApp. Only two things sign y
   The table at the bottom shows each weekday's usual free time.
 - **Forgot PIN:** Me → Manage members → **🔑 Reset PIN** on that person. Tell them the 6-digit temporary PIN (shown once). They sign in with it and must choose their own PIN straight away. Their other phones stay signed in.
 
-**Everyone** sees the team totals at the top of the board (total activities, NOC, ANP, average case), each agent's **NOC and ANP**, and a **Group total** row. Ratios (O/A, P/O, F/P, NOC/P), average case per agent, unconfirmed counts and last seen are for the GM (everyone) and a UM (their own unit) only. A leader with no GM/UM rank sees what an agent sees.
+**Everyone** sees the team totals at the top of the board (total activities, NOC, ANP, average case), each agent's **NOC and ANP**, and a **Group total** row. Ratios (O/A, P/O, F/P, NOC/P), average case per agent, unconfirmed counts and last seen are for the GM (everyone) and a UM (their own unit) only. Every **leader is a UM** automatically (the owner is the GM); there is no need to set the rank by hand.
 
 **Who sees what (Activity tab, app version 98):** **Agent:** Whole group (basic board) + My PS. **UM:** Whole group (basic board) + **My unit** with the full numbers (ratios, average case, unconfirmed, last seen, check-in list, CSV and WhatsApp copy) for their own unit only + My PS. The **GM** sees everything: **Whole group**, **My unit** (GM direct) and every UM's unit, all in full, + My PS. The close case list follows the unit you pick.
 

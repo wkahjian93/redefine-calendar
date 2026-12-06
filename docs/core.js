@@ -1261,7 +1261,7 @@ var CORE = (function () {
     var first = ms.filter(function (m) { return m.role === 'leader' && String(m.active) !== 'false'; }).sort(function (x, y) { return String(x.created).localeCompare(String(y.created)); })[0];
     return first ? first.id : '';
   }
-  function rankOf(m, ownerId) { return m.rank === 'gm' || m.rank === 'um' ? m.rank : m.id === ownerId ? 'gm' : ''; }
+  function rankOf(m, ownerId) { return m.rank === 'gm' || m.rank === 'um' ? m.rank : m.id === ownerId ? 'gm' : m.role === 'leader' ? 'um' : ''; }   // owner's rule: a leader IS a UM (the owner is the GM)
   function ownerOnly(me, store) { if (!isOwner(me, store)) fail('owner_only'); }
   function themesOn(store) { var r = store.load('settings').filter(function (x) { return x.key === 'themesOn'; })[0]; return !!r && r.value === 'true'; }
   var OCCASIONS = ['cny', 'raya', 'deepavali', 'christmas', 'newyear', 'thaipusam', 'wesak', 'qingming', 'valentine', 'womens', 'mothers', 'fathers', 'merdeka', 'malaysiaday', 'birthday', 'school', 'holiday', 'other'];

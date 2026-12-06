@@ -767,7 +767,7 @@ function fresh() {
   const {s, h, join} = fresh();
   const kj = join('Group Boss', true), mj = join('Unit Head One', true), jh = join('Unit Head Two'), a1 = join('Agent One'), a2 = join('Agent Two');
   ok(h({op: 'sync', token: kj.token}).me.rank === 'gm', 'owner (first leader) counts as GM with no rank set');
-  ok(h({op: 'sync', token: mj.token}).me.rank === '', 'other leaders have no rank until set');
+  ok(h({op: 'sync', token: mj.token}).me.rank === 'um', 'another leader counts as a UM without setting a rank (owner rule: leader = UM)');
   throws(() => h({op: 'member', token: mj.token, id: jh.me.id, rank: 'um'}), 'gm_only', 'only the GM sets units');
   throws(() => h({op: 'member', token: a1.token, id: jh.me.id, rank: 'um'}), 'leader_only', 'agents cannot set units');
   h({op: 'member', token: kj.token, id: mj.me.id, rank: 'um'});
