@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '99';
+  var APP_VERSION = '100';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -283,9 +283,16 @@
     if (!CFG.api) return Promise.reject({code: 'server_not_set_up'});
     var q = Object.assign({op: op, token: S.token}, body || {});
     var ctl = window.AbortController ? new AbortController() : null, slow = /^(voice|voicetodo|read|readtext|import|themeai|photo)$/.test(op);
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, slow ? 180e3 : 30e3) : 0;   // weak signal: give up instead of waiting forever
+    var timedOut = false, timer = ctl ? setTimeout(function () { timedOut = true; ctl.abort(); }, slow ? 180e3 : 30e3) : 0;   // weak signal: give up instead of waiting forever
     return fetch(CFG.api, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(q), signal: ctl ? ctl.signal : undefined})
-      .then(function (r) { clearTimeout(timer); return r.json(); }, function () { clearTimeout(timer); S.online = false; throw {code: 'network'}; })
+      .then(function (r) {
+        clearTimeout(timer); S.online = true; S.netWhy = '';   // the server answered, so the phone is online
+        return r.text().then(function (t) { try { return JSON.parse(t); } catch (x) { S.netWhy = 'Server reply unreadable (HTTP ' + r.status + ')'; throw {code: 'bad_reply'}; } });
+      }, function (x) {
+        clearTimeout(timer); S.online = false;
+        S.netWhy = timedOut ? 'Server did not answer in ' + (slow ? 180 : 30) + ' s' : !navigator.onLine ? 'Phone has no internet' : 'Cannot reach the server (' + ((x && x.message) || 'blocked') + ')';
+        throw {code: 'network'};
+      })
       .then(function (j) {
         S.online = true;
         if (j.error) { if ((j.error === 'signed_out' || j.error === 'removed') && op !== 'signin' && op !== 'rlsignin') signOutLocal(j.error); throw {code: j.error}; }
@@ -356,11 +363,32 @@
       var box = outbox(); if (!box.length) return Promise.resolve(0).then(function (x) { if (sent) toast('✅ ' + sent + ' change' + (sent > 1 ? 's' : '') + ' made offline ' + (sent > 1 ? 'were' : 'was') + ' sent.', 'good'); return x; });
       var it = box[0];
       return apiRetry(it.op, it.body, 0).then(function () { LS.set('outbox', outbox().slice(1)); return next(sent + 1); }, function (e) {
-        if (e && e.code === 'network') return box.length;                                   // still offline: try again later
+        var code = e && e.code;
+        if (code === 'network' || code === 'busy' || code === 'bad_reply' || code === 'server_error') {
+          // Is the phone really offline, or does only this one change fail? A small check tells them apart.
+          return (code === 'network' ? probe() : Promise.resolve(true)).then(function (online) {
+            if (!online) return box.length;                                                // really offline: try again later
+            var b2 = outbox(); if (!b2.length) return 0;
+            b2[0].tries = (b2[0].tries || 0) + 1;
+            if (b2[0].tries < 3) { LS.set('outbox', b2); return b2.length; }               // try this one again on the next round
+            setAside(b2[0], code); LS.set('outbox', b2.slice(1)); return next(sent);       // it keeps failing while online: move it aside so the app is not stuck offline
+          });
+        }
         LS.set('outbox', outbox().slice(1)); toast('Not saved (made offline): ' + errText(e), 'bad'); return next(sent);   // refused by the server: drop that one
       });
     })(0).then(function (left) { flushing = null; return left; }, function () { flushing = null; return outbox().length; });
     return flushing;
+  }
+  function probe() {   // true when the server answers at all (a cheap "anything new?" sync)
+    var r = rangeFor();
+    return api('sync', {from: r.from, to: r.to, ver: S.ver || 0, probe: 1}).then(function () { return true; }, function (e) { return !(e && e.code === 'network'); });
+  }
+  var OP_WORD = {save: 'an event', del: 'a delete', repone: 'a reply', outcome: 'a result', postpone: 'a postpone', rsvp: 'a going / can’t go', send: 'a message', delmsg: 'a message delete', checked: 'a check-in', todo: 'a to-do', tododel: 'a to-do delete', goal: 'a goal', profile: 'your profile', photo: 'your photo'};
+  function setAside(it, code) {   // keep a copy on the phone (never lost), tell the person once
+    var keep = LS.get('outboxStuck', []); if (!Array.isArray(keep)) keep = [];
+    keep.push({op: it.op, body: it.body, t: it.t, code: code, at: Date.now()}); LS.set('outboxStuck', keep.slice(-20));
+    var title = it.body && (it.body.title || (it.body.ev && it.body.ev.title)) || '';
+    toast('⚠️ One change made offline (' + (OP_WORD[it.op] || it.op) + (title ? ': ' + String(title).slice(0, 40) : '') + ') could not be sent. Please do it again.', 'bad');
   }
   function apiRetry(op, body, n) {
     return api(op, body).catch(function (e) {
@@ -1548,7 +1576,7 @@
     return '<header class="top">' + (opts.back ? '<a class="back" href="' + opts.back + '" aria-label="Back">‹</a>' : '<span class="brand"><img class="brand-logo" src="icons/team-mark.png" alt="REDEFINE"></span>') +
       '<h2>' + title + '</h2>' + (opts.right || '') + '</header>' +
       (CFG.sample ? '<div class="sample">' + esc(CFG.sample) + '</div>' : '') +
-      (!S.online || outbox().length ? '<div class="offline">' + (!S.online ? 'No signal. Showing the last saved copy.' : 'Sending changes…') + (outbox().length ? ' ' + outbox().length + ' change' + (outbox().length > 1 ? 's' : '') + ' waiting to send.' : '') + '</div>' : '');
+      (!S.online || outbox().length ? '<div class="offline">' + (!S.online ? 'No signal. Showing the last saved copy.' : 'Sending changes…') + (outbox().length ? ' ' + outbox().length + ' change' + (outbox().length > 1 ? 's' : '') + ' waiting to send.' : '') + (S.netWhy ? '<br><span class="tiny">' + esc(S.netWhy) + '</span>' : '') + ' <button class="offline-retry" data-act="netretry">↻ Try now</button></div>' : '');
   }
 
   /* ---------- calendar ---------- */
@@ -3100,6 +3128,11 @@
     if (a === 'goto-day') { var gk = b.dataset.k, gp = P(keyMs(gk)); S.sel = gk; S.dayView = gk; S.agWeek = mondayOf(gk); S.cursor = {y: gp.y, m: gp.m}; if (route() === '/' || route() === '') render(); else location.hash = '#/'; return quietSync(); }
     if (a === 'scope') { S.statsScope = b.dataset.s; LS.set('statsScope', S.statsScope); return render(); }
     if (a === 'figscope') { S.figScope = b.dataset.s; return render(); }
+    if (a === 'netretry') {
+      b.disabled = true; b.textContent = 'Checking…';
+      return sync(true).then(function () { render(); toast(S.online && !outbox().length ? '✅ Back online.' : S.online ? 'Online. Still sending changes…' : '📴 ' + (S.netWhy || 'Still no connection.'), S.online ? 'good' : 'bad'); },
+        function (e) { render(); toast((e && e.code === 'network' ? '📴 ' : '⚠️ ') + (S.netWhy || errText(e)), 'bad'); });
+    }
     if (a === 'pssave' || a === 'pslink') {
       var pt = document.getElementById('ps-paste'), pl = document.getElementById('ps-label');
       var links = {}; document.querySelectorAll('select[data-psname]').forEach(function (x) { if (x.value) links[x.dataset.psname] = x.value; });
