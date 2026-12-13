@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '100';
+  var APP_VERSION = '101';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -279,22 +279,35 @@
   function errText(e) { return ERR[e && e.code] || ERR[e && e.message] || 'Something went wrong (' + ((e && (e.code || e.message)) || 'error') + ')'; }
 
   /* ---------- server ---------- */
+  var live = [];   // requests on the way. A phone freezes them (and their timers) while the app is in the background, so their age is checked by the clock
+  function dropFrozen(all) {   // all: also drop unfinished refreshes (safe to ask again); saves are only dropped once past their time limit
+    var now = Date.now();
+    live.slice().forEach(function (x) { if (now - x.at > x.max + 1000) x.kill(false); else if (all && x.op === 'sync') x.kill(true); });
+  }
   function api(op, body) {
     if (!CFG.api) return Promise.reject({code: 'server_not_set_up'});
     var q = Object.assign({op: op, token: S.token}, body || {});
     var ctl = window.AbortController ? new AbortController() : null, slow = /^(voice|voicetodo|read|readtext|import|themeai|photo)$/.test(op);
-    var timedOut = false, timer = ctl ? setTimeout(function () { timedOut = true; ctl.abort(); }, slow ? 180e3 : 30e3) : 0;   // weak signal: give up instead of waiting forever
+    var max = slow ? 180e3 : op === 'sync' && wakeTry ? 15e3 : 30e3, timedOut = false, stale = false; if (op === 'sync') wakeTry = false;
+    var rec = {op: op, at: Date.now(), max: max, kill: function (old) { if (!ctl) return; stale = old; timedOut = !old; ctl.abort(); }};
+    var timer = setTimeout(function () { rec.kill(false); }, max);   // weak signal: give up instead of waiting forever
+    var done = function () { clearTimeout(timer); live = live.filter(function (x) { return x !== rec; }); };
+    var lost = function (x) {
+      done(); if (stale) throw {code: 'network', stale: true};   // dropped on purpose: a fresh one is already on its way
+      S.online = false;
+      S.netWhy = timedOut ? 'Server did not answer in ' + Math.round(max / 1000) + ' s' : !navigator.onLine ? 'Phone has no internet' : 'Cannot reach the server (' + ((x && x.message) || 'blocked') + ')';
+      fixBar(); throw {code: 'network'};
+    };
+    live.push(rec);
     return fetch(CFG.api, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(q), signal: ctl ? ctl.signal : undefined})
+      .then(function (r) { return r.text().then(function (t) { return {t: t, st: r.status}; }); })
       .then(function (r) {
-        clearTimeout(timer); S.online = true; S.netWhy = '';   // the server answered, so the phone is online
-        return r.text().then(function (t) { try { return JSON.parse(t); } catch (x) { S.netWhy = 'Server reply unreadable (HTTP ' + r.status + ')'; throw {code: 'bad_reply'}; } });
-      }, function (x) {
-        clearTimeout(timer); S.online = false;
-        S.netWhy = timedOut ? 'Server did not answer in ' + (slow ? 180 : 30) + ' s' : !navigator.onLine ? 'Phone has no internet' : 'Cannot reach the server (' + ((x && x.message) || 'blocked') + ')';
-        throw {code: 'network'};
-      })
+        done(); S.online = true; S.netWhy = '';   // the server answered, so the phone is online
+        var j; try { j = JSON.parse(r.t); } catch (x) { S.netWhy = 'Server reply unreadable (HTTP ' + r.st + ')'; }
+        fixBar(); if (!j) throw {code: 'bad_reply'};
+        return j;
+      }, lost)
       .then(function (j) {
-        S.online = true;
         if (j.error) { if ((j.error === 'signed_out' || j.error === 'removed') && op !== 'signin' && op !== 'rlsignin') signOutLocal(j.error); throw {code: j.error}; }
         return j;
       });
@@ -304,13 +317,14 @@
     var t = Date.now(); a = Math.min(a, t - 40 * DAY); b = Math.max(b, t + 90 * DAY);
     return {from: new Date(a).toISOString(), to: new Date(b).toISOString()};
   }
-  var syncing = null, pendingOps = 0, mutSeq = 0;
+  var syncing = null, syncGen = 0, pendingOps = 0, mutSeq = 0, wakeTry = false;
   function sync(force) {
     if (!S.token) return Promise.resolve();
     if (syncing) return syncing;
     if (outbox().length) return flushOutbox().then(function (left) { if (left) { render(); return false; } return sync(true); });
-    var r = rangeFor(), same = S.range && S.range.from === r.from && S.range.to === r.to, seq = mutSeq;
+    var r = rangeFor(), same = S.range && S.range.from === r.from && S.range.to === r.to, seq = mutSeq, gen = ++syncGen;
     syncing = api('sync', {from: r.from, to: r.to, ver: same && !force ? S.ver : 0}).then(function (j) {
+      if (gen !== syncGen) return false;   // a newer refresh took over
       syncing = null;
       if (seq !== mutSeq || pendingOps) { S.ver = 0; if (!pendingOps) setTimeout(function () { quietSync(true); }, 0); return false; }   // stale: a change happened meanwhile
       if (j.same) return false;
@@ -329,10 +343,30 @@
       else if (j.me.prLinked && !S.prPulled) { S.prPulled = true; api('prpull').then(function (x) { if (x.changed) quietSync(true); }, function () {}); }   // REDEFINE Prospecting: collect new calls / appointments now
       render();
       return true;
-    }, function (e) { syncing = null; if (e.code === 'network') render(); throw e; });
+    }, function (e) { if (gen !== syncGen) throw e; syncing = null; if (e.code === 'network') render(); throw e; });
     return syncing;
   }
   function quietSync(force) { return sync(force).catch(function () {}); }
+  /* ---------- opening the app: refresh by itself ----------
+     Drop anything the phone froze in the background, ask again at once, then after 1, 2, 4 and 8 s if the signal is not back yet.
+     After that the normal timer keeps trying every 5 s while offline. */
+  var WAKE_GAPS = [1e3, 2e3, 4e3, 8e3], wakeRun = 0, lastWake = 0;
+  function wake() {
+    if (!S.token || document.hidden || Date.now() - lastWake < 800) return;   // the phone reports one opening in several ways
+    lastWake = Date.now(); var run = ++wakeRun, n = 0;
+    dropFrozen(true); syncGen++; syncing = null; S.waking = true; fixBar();
+    var end = function () { if (run === wakeRun) { S.waking = false; fixBar(); } };
+    (function go() {
+      if (run !== wakeRun) return;
+      if (document.hidden || !S.token) return end();
+      wakeTry = n === 0;
+      quietSync().then(function () {
+        if (run !== wakeRun) return;
+        if (S.online || n >= WAKE_GAPS.length) return end();
+        setTimeout(go, WAKE_GAPS[n++]);
+      });
+    })();
+  }
 
   /* ---------- instant changes: update the screen first, save in the background ----------
      If the server refuses or there is no signal, the change is undone and a message explains why. */
@@ -1571,12 +1605,21 @@
     var t = [['cal', '#/', 'Calendar', c], ['feed', '#/feed', 'Comments', u], ['todo', '#/todo', 'To-do', todoDue()], ['stats', '#/stats', 'Activity', 0], ['me', '#/me', 'Me', 0]];
     return '<nav class="tabs">' + t.map(function (x) { return '<a href="' + x[1] + '" class="' + (active === x[0] ? 'on' : '') + '"><span class="ti"><svg viewBox="0 0 24 24" aria-hidden="true">' + TAB_ICON[x[0]] + '</svg>' + (x[3] ? '<i class="badge">' + (x[3] > 99 ? '99+' : x[3]) + '</i>' : '') + '</span>' + x[2] + '</a>'; }).join('') + '</nav>';
   }
+  function barHtml() {
+    var n = outbox().length; if (S.online && !n) return '';
+    var wait = n ? ' ' + n + ' change' + (n > 1 ? 's' : '') + ' waiting to send.' : '';
+    if (S.waking) return '<div class="offline calm">' + (S.online ? 'Sending changes…' : 'Connecting…') + wait + '</div>';
+    return '<div class="offline">' + (!S.online ? 'No signal. Showing the last saved copy.' : 'Sending changes…') + wait + (S.netWhy ? '<br><span class="tiny">' + esc(S.netWhy) + '</span>' : '') + ' <button class="offline-retry" data-act="netretry">↻ Try now</button></div>';
+  }
+  function fixBar() {   // keep the bar true without redrawing the screen (safe while someone is typing)
+    var h = barHtml(); Array.prototype.forEach.call(document.querySelectorAll('.netbar'), function (el) { if (el.rcalBar !== h) { el.rcalBar = h; el.innerHTML = h; } });
+  }
   function topbar(title, opts) {
     opts = opts || {};
     return '<header class="top">' + (opts.back ? '<a class="back" href="' + opts.back + '" aria-label="Back">‹</a>' : '<span class="brand"><img class="brand-logo" src="icons/team-mark.png" alt="REDEFINE"></span>') +
       '<h2>' + title + '</h2>' + (opts.right || '') + '</header>' +
       (CFG.sample ? '<div class="sample">' + esc(CFG.sample) + '</div>' : '') +
-      (!S.online || outbox().length ? '<div class="offline">' + (!S.online ? 'No signal. Showing the last saved copy.' : 'Sending changes…') + (outbox().length ? ' ' + outbox().length + ' change' + (outbox().length > 1 ? 's' : '') + ' waiting to send.' : '') + (S.netWhy ? '<br><span class="tiny">' + esc(S.netWhy) + '</span>' : '') + ' <button class="offline-retry" data-act="netretry">↻ Try now</button></div>' : '');
+      '<div class="netbar">' + barHtml() + '</div>';
   }
 
   /* ---------- calendar ---------- */
@@ -3129,7 +3172,7 @@
     if (a === 'scope') { S.statsScope = b.dataset.s; LS.set('statsScope', S.statsScope); return render(); }
     if (a === 'figscope') { S.figScope = b.dataset.s; return render(); }
     if (a === 'netretry') {
-      b.disabled = true; b.textContent = 'Checking…';
+      b.disabled = true; b.textContent = 'Checking…'; dropFrozen(true); syncGen++; syncing = null;
       return sync(true).then(function () { render(); toast(S.online && !outbox().length ? '✅ Back online.' : S.online ? 'Online. Still sending changes…' : '📴 ' + (S.netWhy || 'Still no connection.'), S.online ? 'good' : 'bad'); },
         function (e) { render(); toast((e && e.code === 'network' ? '📴 ' : '⚠️ ') + (S.netWhy || errText(e)), 'bad'); });
     }
@@ -3499,23 +3542,25 @@
       modal('<h3>📲 Use it as an app</h3><p class="muted">You are using REDEFINE Calendar inside Safari. Put it on your home screen: it opens full screen (no Safari bar covering buttons) and you can get pop-up reminders.</p>' + installHelp(false).replace(/^<h3>[^<]*<\/h3>/, ''));
     } catch (x) {}
   }, 2500);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { fitSoon(); quietSync(); checkUpdate(); } });
-  window.addEventListener('pageshow', function (e) { if (e.persisted) { quietSync(); checkUpdate(); } });
-  window.addEventListener('online', function () { quietSync(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { fitSoon(); wake(); checkUpdate(); } });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { wake(); checkUpdate(); } });
+  window.addEventListener('online', wake);
+  window.addEventListener('focus', function () { if (!S.online) wake(); });
 
   /* ---------- start ---------- */
   var t0 = P(Date.now()); S.cursor = {y: t0.y, m: t0.m}; S.sel = dayKey(Date.now()); S.dayView = S.sel;
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
   render();
-  if (S.token) { quietSync(true); refreshPush(); }
+  if (S.token) { wake(); refreshPush(); }
   setTimeout(checkUpdate, 3000);
   // keep fresh: every 6 s on an event, every 20 s elsewhere; nothing while hidden
   var lastPoll = 0;
   setInterval(function () {
     if (!S.token || document.hidden) return;
+    dropFrozen(false); fixBar();
     var fast = /^#\/e\//.test(location.hash), now = Date.now();
-    if (now - lastPoll >= (fast ? 6e3 : 20e3)) { lastPoll = now; quietSync(); }
+    if (!S.waking && now - lastPoll >= (!S.online ? 5e3 : fast ? 6e3 : 20e3)) { lastPoll = now; quietSync(); }
     checkReminders(); runVoiceQ();
   }, 3000);
   // REDEFINE Login: terminated people are removed by the server every 5 minutes (loginSync); the phone does not check.

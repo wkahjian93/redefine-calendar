@@ -931,3 +931,6 @@ html[data-nav=fade]::view-transition-new(page) { animation: .28s var(--ease) bot
 .offline .tiny { opacity: .9; }
 .offline-retry { margin-left: 6px; background: rgba(255,255,255,.22); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
 .offline-retry:disabled { opacity: .6; }
+/* v101: the bar updates by itself; calm colour while reconnecting on open */
+.netbar { display: contents; }
+.offline.calm { background: rgba(20,33,61,.72); }
