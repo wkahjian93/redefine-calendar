@@ -1923,7 +1923,11 @@ var GAS = (function () {
   var P = PropertiesService.getScriptProperties();
   var cache = {}, outbox = [], headOk = {};
 
+  var bookNow = null;   // opened once per request
   function book() {
+    return bookNow || (bookNow = openBook());
+  }
+  function openBook() {
     var id = P.getProperty('SHEET_ID');
     if (id) { try { return SpreadsheetApp.openById(id); } catch (e) {} }
     var b = SpreadsheetApp.create('REDEFINE Calendar Data');
@@ -2084,7 +2088,7 @@ var GAS = (function () {
   function withLock(fn) {
     var l = LockService.getScriptLock();
     if (!l.tryLock(28000)) { var e = new Error('busy'); e.appCode = 'busy'; throw e; }   // nothing was changed: the phone retries
-    try { cache = {}; return fn(); } finally { l.releaseLock(); }
+    try { cache = {}; bookNow = null; return fn(); } finally { try { SpreadsheetApp.flush(); } finally { l.releaseLock(); } }
   }
   /* Adds one row at the bottom (used for answers and comments): no need to read or rewrite the table. */
   function append(name, row) {
@@ -2133,7 +2137,7 @@ var GAS = (function () {
     },
     random: Math.random,
     hash: function (t) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); },
-    version: function (bump) { var v = +(P.getProperty('VER') || 1); if (bump) { v++; P.setProperty('VER', String(v)); } return v; }
+    version: function (bump) { var v = +(P.getProperty('VER') || 1); if (bump) { SpreadsheetApp.flush(); v++; P.setProperty('VER', String(v)); } return v; }
   };
 })();
 
