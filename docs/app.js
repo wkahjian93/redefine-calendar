@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '101';
+  var APP_VERSION = '102';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -314,7 +314,7 @@
   }
   function rangeFor() {
     var c = S.cursor, a = Date.UTC(c.y, c.m - 1, 1) - H8 - 7 * DAY, b = Date.UTC(c.y, c.m + 2, 1) - H8 + 7 * DAY;
-    var t = Date.now(); a = Math.min(a, t - 40 * DAY); b = Math.max(b, t + 90 * DAY);
+    var t = Math.floor((Date.now() + H8) / DAY) * DAY - H8; a = Math.min(a, t - 40 * DAY); b = Math.max(b, t + 91 * DAY);   // whole days: the same question all day, so the server can answer "nothing changed"
     return {from: new Date(a).toISOString(), to: new Date(b).toISOString()};
   }
   var syncing = null, syncGen = 0, pendingOps = 0, mutSeq = 0, wakeTry = false;
@@ -323,12 +323,13 @@
     if (syncing) return syncing;
     if (outbox().length) return flushOutbox().then(function (left) { if (left) { render(); return false; } return sync(true); });
     var r = rangeFor(), same = S.range && S.range.from === r.from && S.range.to === r.to, seq = mutSeq, gen = ++syncGen;
+    if (Date.now() - (S.fullAt || 0) > 10 * 60e3) force = true;   // safety net: a complete copy at least every 10 minutes
     syncing = api('sync', {from: r.from, to: r.to, ver: same && !force ? S.ver : 0}).then(function (j) {
       if (gen !== syncGen) return false;   // a newer refresh took over
       syncing = null;
       if (seq !== mutSeq || pendingOps) { S.ver = 0; if (!pendingOps) setTimeout(function () { quietSync(true); }, 0); return false; }   // stale: a change happened meanwhile
-      if (j.same) return false;
-      var old = S.data; S.data = j; S.ver = j.ver; S.range = r; S.stats = {};
+      if (j.same) { if (Date.now() - (S.drawnAt || 0) > 60e3) render(); return false; }   // nothing new: only move the clock-based parts (past events, to confirm)
+      var old = S.data; S.data = j; S.ver = j.ver; S.fullAt = Date.now(); S.range = r; S.stats = {};
       LS.set('cache', j);
       if (!LS.get('since', '')) LS.set('since', j.now);
       notifyNew(old, j);
@@ -2953,7 +2954,7 @@
   function catchMsLink() {
     var m = /^#\/?link-meeting\?(.*)$/.exec(location.hash); if (!m) return false;
     var code = (new URLSearchParams(m[1]).get('code') || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
-    if (code) LS.set('mslink', code);
+    if (code) { LS.set('mslink', code); S.fullAt = 0; }
     history.replaceState(null, '', location.pathname + location.search + '#/me');
     return true;
   }
@@ -2974,7 +2975,7 @@
     catchMsLink();
     var m = /^#\/?link-prospecting\?(.*)$/.exec(location.hash); if (!m) return;
     var code = (new URLSearchParams(m[1]).get('code') || '').replace(/[^a-z0-9]/gi, '').slice(0, 60);
-    if (code) LS.set('prlink', code);
+    if (code) { LS.set('prlink', code); S.fullAt = 0; }
     history.replaceState(null, '', location.pathname + location.search + '#/me');
   }
   function linkPr(code) {
@@ -2996,7 +2997,7 @@
     if (HOLD || (PG && PG.drag)) { S.renderLater = true; return; }   // never swap the screen while someone is holding 🎤 (their finger would lose the button)
     if (!S.token) { $app.innerHTML = CFG.loginApi ? rlScreen() : signInScreen(); return; }
     if (!S.data) { $app.innerHTML = topbar('REDEFINE Calendar') + '<main><p class="empty">Loading your team…</p></main>'; return; }
-    celebrate();
+    S.drawnAt = Date.now(); celebrate();
     var r = route(), parts = r.split('/').filter(Boolean), html;
     var active = document.activeElement, typing = active && /INPUT|TEXTAREA|SELECT/.test(active.tagName) && $app.contains(active);
     if (typing && active.closest('#todoadd')) {   // quick to-do entry: refresh the boxes, keep the cursor and what is typed
