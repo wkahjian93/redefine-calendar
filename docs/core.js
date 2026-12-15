@@ -100,6 +100,18 @@ var CORE = (function () {
     var t = Date.parse(e.end); return isNaN(t) ? startMs(e) + 3600e3 : t;
   }
   function mytDay(ms) { return myt(ms).slice(0, 10); }
+  /* Repeating to-dos (the "daily" column): '1' every day, 'w1'..'w7' every week on Mon..Sun, 'm1'..'m31' every month on that
+     date (a month without that date uses its last day). A repeat counts as done until the next time it comes back. */
+  function repNorm(v) { if (v === true || v === 1 || v === '1') return '1'; var s = String(v || ''); return /^w[1-7]$/.test(s) || /^m([1-9]|[12]\d|3[01])$/.test(s) ? s : ''; }
+  function repLast(rep, day) {   // the latest day on or before 'day' (YYYY-MM-DD) when it comes back
+    rep = repNorm(rep); if (!rep) return ''; if (rep === '1') return day;
+    var t = Date.parse(day + 'T00:00:00Z'), p2 = function (n) { return ('0' + n).slice(-2); };
+    if (rep.charAt(0) === 'w') { var dow = (new Date(t).getUTCDay() + 6) % 7 + 1; return new Date(t - ((dow - +rep.slice(1) + 7) % 7) * 864e5).toISOString().slice(0, 10); }
+    var want = +rep.slice(1), y = +day.slice(0, 4), mo = +day.slice(5, 7), fit = function (yy, mm) { return Math.min(want, new Date(Date.UTC(yy, mm, 0)).getUTCDate()); };
+    var dd = fit(y, mo); if (dd > +day.slice(8, 10)) { mo--; if (!mo) { mo = 12; y--; } dd = fit(y, mo); }
+    return y + '-' + p2(mo) + '-' + p2(dd);
+  }
+  function repDone(x, day) { return !!x.done && mytDay(Date.parse(x.done)) >= repLast(x.daily, day); }
 
   /* Malaysian public holidays that apply in Penang, festivals / observances, and Penang (Kumpulan B) school holidays.
      Sources: timeanddate.com Malaysia 2026 + 2027 and ecentral.my (KPM calendar). 2027 Islamic dates are tentative.
@@ -774,13 +786,14 @@ var CORE = (function () {
     row.text = note ? str(it.text, 5000) : str(it.text, 300); row.updated = now;
     if (note) { row.q = ''; row.due = ''; row.done = ''; row.notes = ''; }
     else {
-      var at = /^([01]\d|2[0-3]):[0-5]\d$/.test(str(it.at, 5)) ? str(it.at, 5) : '', daily = it.daily ? '1' : '', today = mytDay(store.now().getTime());
+      var at = /^([01]\d|2[0-3]):[0-5]\d$/.test(str(it.at, 5)) ? str(it.at, 5) : '', daily = repNorm(it.daily), today = mytDay(store.now().getTime());
       if (daily) due = ''; else if (at && !due) due = today;   // a time needs a date: today
+      var oldRep = row.daily || '';
       if (row.due !== due || (row.at || '') !== at || (row.daily || '') !== daily) row.remSent = '';
       row.q = qd; row.due = due; row.at = at; row.daily = daily;
       if (it.noCal != null) row.noCal = it.noCal && due ? '1' : '';   // dated, but kept in the to-do list only (not on the calendar)
-      // a daily routine is "done" only for the day it was ticked; tomorrow it comes back
-      row.done = !it.done ? '' : daily ? (row.done && mytDay(Date.parse(row.done)) === today ? row.done : now) : (row.done || now);
+      // a repeat is "done" only until it comes back (tomorrow / next week / next month)
+      row.done = !it.done ? '' : daily ? (row.done && oldRep === daily && repDone(row, today) ? row.done : now) : (row.done || now);
       if (it.notes != null) row.notes = str(it.notes, 2000);
     }
     store.save('todos', rows); store.version(true);
@@ -1485,12 +1498,12 @@ var CORE = (function () {
     var tds = store.load('todos'), tsent = 0, day = mytDay(now);
     tds.forEach(function (x) {
       if (x.kind === 'note' || !x.at) return;
-      var on = x.daily === '1' ? day : x.due; if (!on || on !== day) return;
-      if (x.daily === '1' ? x.done && mytDay(Date.parse(x.done)) === day : x.done) return;
+      var on = x.daily ? (repLast(x.daily, day) === day ? day : '') : x.due; if (!on || on !== day) return;
+      if (x.daily ? repDone(x, day) : x.done) return;
       if (x.remSent === day) return;
       var t = Date.parse(day + 'T' + x.at + ':00+08:00');
       if (now >= t - 60e3 && now < t + 30 * 60e3) {
-        store.push([x.ownerId], {title: (x.daily === '1' ? '🔁 ' : '☑️ ') + 'To-do: ' + str(x.text, 80), body: x.at + (x.notes ? ' · ' + str(x.notes, 100) : '') + ' · Tap ✅ when it is done', tag: 'td-' + x.id, url: '#/todo'});
+        store.push([x.ownerId], {title: (x.daily ? '🔁 ' : '☑️ ') + 'To-do: ' + str(x.text, 80), body: x.at + (x.notes ? ' · ' + str(x.notes, 100) : '') + ' · Tap ✅ when it is done', tag: 'td-' + x.id, url: '#/todo'});
         x.remSent = day; tsent++;
       }
     });
@@ -1531,7 +1544,7 @@ var CORE = (function () {
     store.load('members').forEach(function (m) {
       if (String(m.active) === 'false') return;
       var list = dayEvents(store, m.id, day), extra = [];
-      var tdN = tdAll.filter(function (x) { return x.ownerId === m.id && x.kind !== 'note' && !x.done && x.daily !== '1' && x.due && x.due <= day; }).length;
+      var tdN = tdAll.filter(function (x) { return x.ownerId === m.id && x.kind !== 'note' && !x.done && !x.daily && x.due && x.due <= day; }).length;
       if (tdN) extra.push('☑️ ' + tdN + ' to-do' + (tdN > 1 ? 's' : '') + ' for today');
       holidaysOn(day).forEach(function (h) { extra.push(h.icon + ' Today: ' + h.name); });
       holidaysOn(tomorrow).forEach(function (h) { if (h.kind === 'ph' || /Valentine|Mother|Father|妇女节|Qingming/.test(h.name)) extra.push(h.icon + ' Tomorrow: ' + h.name); });
@@ -1874,7 +1887,7 @@ var CORE = (function () {
   }
 
   return {TABLES: TABLES, TYPES: TYPES, TYPE_ORDER: TYPE_ORDER, PROSPECT: PROSPECT, COLORS: COLORS, REMIND: REMIND,
-    handle: handle, searchHit: searchHit, psParse: psParse, psMatch: psMatch, PS_KEYS: PS_KEYS, prApply: prApply, prCollectAll: prCollectAll, msApply: msApply, msCollectAll: msCollectAll, loginSync: loginSync, voiceToEvent: voiceToEvent, feedIcs: feedIcs, parseVoice: parseVoice, voicePrompt: voicePrompt, parseThemeAI: parseThemeAI, isOwner: isOwner, rankOf: rankOf, mytDay: mytDay, todoWhen: todoWhen, salesKind: salesKind, ONFIELD_URL: ONFIELD_URL, prospectReminders: prospectReminders, OCCASIONS: OCCASIONS, ANIMS: ANIMS, tick: tick, occurrences: occurrences, holidaysOn: holidaysOn, schoolHoliday: schoolHoliday, HOLIDAYS: HOLIDAYS, defaultShort: defaultShort, answers: answers, attendance: attendance, TEAM_REMIND: TEAM_REMIND, cents: cents, MODES: MODES, casesOf: casesOf, commentTargets: commentTargets, isAll: isAll, MAX_NOC: MAX_NOC, morning: morning, evening: evening, detectType: detectType, stats: stats, addStats: addStats,
+    handle: handle, searchHit: searchHit, repNorm: repNorm, repLast: repLast, repDone: repDone, psParse: psParse, psMatch: psMatch, PS_KEYS: PS_KEYS, prApply: prApply, prCollectAll: prCollectAll, msApply: msApply, msCollectAll: msCollectAll, loginSync: loginSync, voiceToEvent: voiceToEvent, feedIcs: feedIcs, parseVoice: parseVoice, voicePrompt: voicePrompt, parseThemeAI: parseThemeAI, isOwner: isOwner, rankOf: rankOf, mytDay: mytDay, todoWhen: todoWhen, salesKind: salesKind, ONFIELD_URL: ONFIELD_URL, prospectReminders: prospectReminders, OCCASIONS: OCCASIONS, ANIMS: ANIMS, tick: tick, occurrences: occurrences, holidaysOn: holidaysOn, schoolHoliday: schoolHoliday, HOLIDAYS: HOLIDAYS, defaultShort: defaultShort, answers: answers, attendance: attendance, TEAM_REMIND: TEAM_REMIND, cents: cents, MODES: MODES, casesOf: casesOf, commentTargets: commentTargets, isAll: isAll, MAX_NOC: MAX_NOC, morning: morning, evening: evening, detectType: detectType, stats: stats, addStats: addStats,
     ratios: ratios, parseRead: parseRead, parseICS: parseICS, similarTitle: similarTitle, textPrompt: textPrompt, creditId: creditId, jfKindOf: jfKindOf, readPrompt: readPrompt, startMs: startMs, endMs: endMs, myt: myt, whenText: whenText};
 })();
 if (typeof module !== 'undefined') module.exports = CORE;

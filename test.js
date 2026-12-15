@@ -1146,5 +1146,29 @@ function fresh() {
   ok(ag.psTeam === null && ag.ps.vals.anp === 3600 && !JSON.stringify(ag).includes('"anp":1000'), 'My figure: an agent gets only their own figures');
 }
 
+/* ---------- repeating to-dos: weekly and monthly ---------- */
+{
+  const R = CORE.repLast;
+  ok(R('w1', '2026-12-15') === '2026-12-14' && R('w2', '2026-12-15') === '2026-12-15' && R('w3', '2026-12-15') === '2026-12-09', 'weekly: latest Mon / Tue / Wed on or before Tue 15 Dec');
+  ok(R('m15', '2026-12-15') === '2026-12-15' && R('m20', '2026-12-15') === '2026-11-20' && R('m31', '2027-02-27') === '2027-01-31' && R('m31', '2027-02-28') === '2027-02-28', 'monthly: same date, last month, short month uses its last day');
+  ok(R('m1', '2027-01-01') === '2027-01-01' && R('m5', '2027-01-03') === '2026-12-05', 'monthly across the new year');
+  ok(R('1', '2026-12-15') === '2026-12-15' && R(true, '2026-12-15') === '2026-12-15' && R('x9', '2026-12-15') === '', 'daily kept; unknown repeat ignored');
+  const {s, h, join} = fresh(); const ag = join('Weekly Wendy');
+  s.setNow(Date.parse('2026-12-15T02:00:00Z'));   // Tue 10am MYT
+  const wk = h({op: 'todo', token: ag.token, item: {text: 'Post LinkedIn and Instagram', q: '3', daily: 'w1', at: '09:00'}}).todo;
+  ok(wk.daily === 'w1' && wk.due === '', 'weekly to-do saved (every Monday)');
+  const wd = h({op: 'todo', token: ag.token, item: {id: wk.id, text: wk.text, q: '3', daily: 'w1', at: '09:00', done: true}}).todo;
+  ok(CORE.repDone(wd, '2026-12-20'), 'ticked on Tuesday: still done on Sunday');
+  ok(!CORE.repDone(wd, '2026-12-21'), 'comes back next Monday');
+  s.setNow(Date.parse('2026-12-21T01:00:00Z')); s.pushes.length = 0; CORE.tick(s);
+  ok(s.pushes.some(p => /🔁 To-do: Post LinkedIn/.test(p.note.title)), 'weekly pop-up on Monday at its time');
+  s.setNow(Date.parse('2026-12-22T01:00:00Z')); s.pushes.length = 0; CORE.tick(s);
+  ok(!s.pushes.some(p => /Post LinkedIn/.test(p.note.title)), 'no pop-up on Tuesday');
+  const mo = h({op: 'todo', token: ag.token, item: {text: 'Pay card', q: '1', daily: 'm31'}}).todo;
+  ok(mo.daily === 'm31', 'monthly to-do saved (last day)');
+  const sw = h({op: 'todo', token: ag.token, item: {id: wd.id, text: wd.text, q: '3', daily: 'm15', done: true}}).todo;
+  ok(sw.daily === 'm15' && sw.done !== wd.done, 'changing the repeat starts its done-ness fresh');
+}
+
 console.log(pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
