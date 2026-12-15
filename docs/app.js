@@ -7,7 +7,7 @@
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  var APP_VERSION = '102';
+  var APP_VERSION = '103';
   var H8 = 8 * 3600e3, DAY = 864e5, SELLING = {approach: 1, open: 1, present: 1, followup: 1, close: 1, joinfield: 1, recruit: 1};
 
   /* ---------- storage (each phone) ---------- */
@@ -465,9 +465,9 @@
     if (op === 'profile') return function (d) { [d.me].concat(d.members.filter(function (m) { return m.id === my; })).forEach(function (m) { if (q.color) m.color = q.color; if (q.short) { m.short = q.short; d.me.shortSet = true; } }); };
     if (op === 'todo') return function (d) {
       var it = q.item; d.todos = d.todos || []; var ex = d.todos.filter(function (x) { return x.id === it.id; })[0], note = ex ? ex.kind === 'note' : it.kind === 'note';
-      var dl = !note && !!it.daily, at = note ? '' : it.at || '', due = note || dl ? '' : (it.due || (at ? dayKey(Date.now()) : ''));
-      if (ex) { ex.text = it.text; ex.updated = now; if (!note) { ex.q = String(it.q || '1'); ex.due = due; ex.at = at; ex.daily = dl ? '1' : ''; if (it.noCal != null) ex.noCal = it.noCal && due ? '1' : ''; ex.done = !it.done ? '' : dl ? (ex.done && dayKey(Date.parse(ex.done)) === dayKey(Date.now()) ? ex.done : now) : (ex.done || now); if (it.notes != null) ex.notes = it.notes; } }
-      else d.todos.push({id: it.id || tmp, kind: note ? 'note' : '', text: it.text, q: note ? '' : String(it.q || '1'), due: due, at: at, daily: dl ? '1' : '', noCal: it.noCal && due ? '1' : '', notes: it.notes || '', done: '', created: now, updated: now});
+      var dl = note ? '' : C.repNorm(it.daily), at = note ? '' : it.at || '', due = note || dl ? '' : (it.due || (at ? dayKey(Date.now()) : ''));
+      if (ex) { ex.text = it.text; ex.updated = now; if (!note) { ex.q = String(it.q || '1'); ex.due = due; ex.at = at; var sameRep = ex.daily === dl; ex.daily = dl; if (it.noCal != null) ex.noCal = it.noCal && due ? '1' : ''; ex.done = !it.done ? '' : dl ? (ex.done && sameRep && C.repDone(ex, dayKey(Date.now())) ? ex.done : now) : (ex.done || now); if (it.notes != null) ex.notes = it.notes; } }
+      else d.todos.push({id: it.id || tmp, kind: note ? 'note' : '', text: it.text, q: note ? '' : String(it.q || '1'), due: due, at: at, daily: dl, noCal: it.noCal && due ? '1' : '', notes: it.notes || '', done: '', created: now, updated: now});
     };
     if (op === 'checked') return function (d) { (d.events || []).forEach(function (x) { if (x.id === q.id) x.source = 'voiceok'; }); };
     if (op === 'postpone') return function (d) { (d.events || []).forEach(function (x) { if (x.id !== q.id) return; var s0 = sMs(x), dur = Math.max(0, eMs(x) - s0) || 3600e3; if (x.allDay) { x.start = q.date; x.end = q.date; } else { var ns = Date.parse(q.date + 'T' + q.time + ':00+08:00'); x.start = new Date(ns).toISOString(); x.end = new Date(ns + dur).toISOString(); } x.out = ''; }); };
@@ -2034,10 +2034,15 @@
   /* ---------- To-do: Urgent & important / Urgent, not important / Important, not urgent / Not urgent, not important ---------- */
   var QUAD = [['1', '🔴', 'Urgent & important', 'Do it now'], ['2', '🟠', 'Urgent, not important', 'Quick / delegate'], ['3', '🔵', 'Important, not urgent', 'Plan a time'], ['4', '⚪', 'Not urgent, not important', 'Later or drop']];
   function todos() { return (S.data && S.data.todos) || []; }
-  function todoDue() { var t = dayKey(Date.now()); return todos().filter(function (x) { return !isNote(x) && !tdDone(x) && (x.daily || (x.due && x.due <= t)); }).length; }
+  function todoDue() { var t = dayKey(Date.now()); return todos().filter(function (x) { return !isNote(x) && !tdDone(x) && (x.daily ? repDue(x, t) : x.due && x.due <= t); }).length; }
+  function repDue(x, t) { var c = Date.parse(x.created); return C.repLast(x.daily, t) >= (c ? dayKey(c) : ''); }   // a weekly / monthly one starts counting from its first day after it was made
+  var WD = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  function ordn(n) { return n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'); }
+  function repText(r) { r = C.repNorm(r); return r === '1' ? 'Daily' : r.charAt(0) === 'w' ? 'Every ' + WD[+r.slice(1)] : r ? 'Monthly · ' + (r === 'm31' ? 'last day' : ordn(+r.slice(1))) : ''; }
+  function repWord(r) { r = C.repNorm(r); return r === '1' ? 'today' : r.charAt(0) === 'w' ? 'this week' : 'this month'; }
   function isNote(x) { return x.kind === 'note'; }
-  function tdDone(x) { return x.daily ? !!x.done && dayKey(Date.parse(x.done)) === dayKey(Date.now()) : !!x.done; }   // a daily routine is done for today only
-  function tdWhen(x, t) { return x.daily ? '🔁 Daily' + (x.at ? ' ' + x.at : '') : x.due ? (x.due === t ? 'Today' : dayLabel(x.due)) + (x.at ? ' ' + x.at : '') + (x.noCal ? ' · list only' : '') : ''; }
+  function tdDone(x) { return x.daily ? C.repDone(x, dayKey(Date.now())) : !!x.done; }   // a repeat is done until it comes back
+  function tdWhen(x, t) { return x.daily ? '🔁 ' + repText(x.daily) + (x.at ? ' ' + x.at : '') : x.due ? (x.due === t ? 'Today' : dayLabel(x.due)) + (x.at ? ' ' + x.at : '') + (x.noCal ? ' · list only' : '') : ''; }
   function todoScreen() {
     var tab = S.todoTab === 'notes' ? 'notes' : 'todo', t = dayKey(Date.now()), all = todos();
     var html = topbar('To-do') + '<main class="todo"><div class="seg"><button class="' + (tab === 'todo' ? 'on' : '') + '" data-act="todotab" data-v="todo">✅ To-do</button><button class="' + (tab === 'notes' ? 'on' : '') + '" data-act="todotab" data-v="notes">📝 Notes</button></div>';
@@ -2054,7 +2059,7 @@
     var weekAgo = Date.now() - 7 * DAY, todo = all.filter(function (x) { return !isNote(x); });
     var older = todo.filter(function (x) { return !x.daily && x.done && Date.parse(x.done) < weekAgo; }).length;
     var list = todo.filter(function (x) { return x.daily || !x.done || S.showDone || Date.parse(x.done) >= weekAgo; });
-    html += '<p class="tiny muted">Tap a box to add a to-do there, or hold its 🎤 and speak (say the day and time, e.g. “tomorrow 3pm call Ali”). To-dos with a date show on your calendar; with a time you also get a pop-up. Tick when done, then ✕ to delete. 🔁 Daily routines come back every day.</p><div class="quads">' + QUAD.map(function (q) {
+    html += '<p class="tiny muted">Tap a box to add a to-do there, or hold its 🎤 and speak (say the day and time, e.g. “tomorrow 3pm call Ali”). To-dos with a date show on your calendar; with a time you also get a pop-up. Tick when done, then ✕ to delete. 🔁 Repeats (daily, weekly or monthly) come back by themselves.</p><div class="quads">' + QUAD.map(function (q) {
       var items = list.filter(function (x) { return x.q === q[0]; }).sort(function (x, y) { return (tdDone(x) ? 1 : 0) - (tdDone(y) ? 1 : 0) || (y.daily ? 1 : 0) - (x.daily ? 1 : 0) || String(x.due || '9').localeCompare(String(y.due || '9')) || String(x.created).localeCompare(String(y.created)); });
       return '<section class="quad q' + q[0] + '" data-act="todo-new" data-q="' + q[0] + '"><div class="qhead"><h4>' + q[1] + ' ' + q[2] + '<small>' + q[3] + '</small></h4><button class="mic-hold qmic" data-act="noop" data-kind="todo" data-q="' + q[0] + '" aria-label="Hold to record a to-do in ' + q[2] + '">🎤</button></div>' +
         items.map(function (x) {
@@ -2068,7 +2073,9 @@
   function todoSheet(x, q) {
     var isNew = !x, today = dayKey(Date.now()); x = x || {q: q || '1', text: '', notes: '', due: '', at: '', daily: ''};
     // When: no date / a date (time optional) / every day. A new to-do starts with the agent's last choice.
-    var mode = isNew ? LS.get('todoWhen', 'date') : x.daily ? 'daily' : x.due ? 'date' : 'none';
+    var mode = isNew ? LS.get('todoWhen', 'date') : x.daily ? 'repeat' : x.due ? 'date' : 'none'; if (mode === 'daily') mode = 'repeat';
+    var rep = C.repNorm(x.daily) || (isNew ? LS.get('todoRep', '1') : '1'), now0 = P(Date.now()), rk = rep.charAt(0) === 'w' ? 'w' : rep.charAt(0) === 'm' ? 'm' : 'd';
+    var rw = rk === 'w' ? +rep.slice(1) : (new Date(Date.now() + H8).getUTCDay() + 6) % 7 + 1, rm = rk === 'm' ? +rep.slice(1) : Math.min(now0.d, 31);
     if (isNew && mode === 'date') x.due = today;
     var timeOn = !!x.at, onCal = isNew ? LS.get('todoOnCal', true) !== false : !x.noCal;
     modal('<form id="todoform" data-id="' + esc(x.id || '') + '"><div class="row between"><h3>' + (isNew ? 'New to-do' : 'Edit to-do') + '</h3><button type="button" class="icon-btn" data-act="close-modal" aria-label="Close">✕</button></div>' +
@@ -2076,9 +2083,12 @@
       '<label>Details (optional)<textarea name="n" rows="3" maxlength="2000" placeholder="Anything to remember">' + esc(x.notes || '') + '</textarea></label>' +
       '<p class="lbl">Box</p><div class="qpick4">' + QUAD.map(function (o) { return '<label class="qopt q' + o[0] + '"><input type="radio" name="q" value="' + o[0] + '"' + (String(x.q) === o[0] ? ' checked' : '') + '><span>' + o[1] + ' ' + o[2] + '</span></label>'; }).join('') + '</div>' +
       '<p class="lbl">When</p><input type="hidden" name="mode" value="' + mode + '"><div class="seg when-seg">' +
-        [['none', '🚫 No date'], ['date', '📅 Date'], ['daily', '🔁 Every day']].map(function (o) { return '<button type="button" data-when="' + o[0] + '" class="' + (mode === o[0] ? 'on' : '') + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+        [['none', '🚫 No date'], ['date', '📅 Date'], ['repeat', '🔁 Repeat']].map(function (o) { return '<button type="button" data-when="' + o[0] + '" class="' + (mode === o[0] ? 'on' : '') + '">' + o[1] + '</button>'; }).join('') + '</div>' +
       '<p class="tiny muted when-help"></p>' +
       '<div class="when-box">' +
+        '<div class="rep-box"><input type="hidden" name="rk" value="' + rk + '"><div class="seg rep-seg">' + [['d', 'Every day'], ['w', 'Every week'], ['m', 'Every month']].map(function (o) { return '<button type="button" data-rk="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+          '<input type="hidden" name="rw" value="' + rw + '"><div class="rep-days">' + WD.slice(1).map(function (w, i) { return '<button type="button" data-rw="' + (i + 1) + '">' + w + '</button>'; }).join('') + '</div>' +
+          '<label class="rep-mday">Day of the month<select name="rm">' + Array.apply(null, Array(31)).map(function (z, i) { return '<option value="' + (i + 1) + '"' + (i + 1 === rm ? ' selected' : '') + '>' + (i === 30 ? '31st / last day of the month' : ordn(i + 1)) + '</option>'; }).join('') + '</select></label></div>' +
         '<label class="td-date">Date<input type="date" name="due" value="' + esc(x.due || today) + '"></label>' +
         '<label class="chk time-chk cal-chk"><input type="checkbox" name="oncal"' + (onCal ? ' checked' : '') + '><span>🗓️ Show on my calendar<small>Off = keep it in the to-do list only</small></span></label>' +
         '<label class="chk time-chk"><input type="checkbox" name="timeon"' + (timeOn ? ' checked' : '') + '><span>⏰ Set a time (pop-up reminder)</span></label>' +
@@ -2086,7 +2096,7 @@
       '</div>' +
       '<div class="row sheet-btns"><button class="btn primary big">Save</button>' + (isNew ? '' : '<button type="button" class="btn danger" data-act="todo-del" data-id="' + esc(x.id) + '">🗑️ Delete</button>') + '</div></form>',
       function (sh) {
-        var f = sh.querySelector('#todoform'), HELP = {none: 'Stays in your to-do list only. No date, no reminder.', date: 'Due on that day. Choose whether it also shows on your calendar; add a time to get a pop-up.', daily: 'Comes back every day, ready to tick again. Add a time for a daily pop-up.'};
+        var f = sh.querySelector('#todoform'), HELP = {none: 'Stays in your to-do list only. No date, no reminder.', date: 'Due on that day. Choose whether it also shows on your calendar; add a time to get a pop-up.', repeat: 'Comes back by itself, ready to tick again. Add a time for a pop-up on that day.'};
         var paint = function () {
           var m = f.mode.value;
           Array.prototype.forEach.call(sh.querySelectorAll('[data-when]'), function (b) { b.classList.toggle('on', b.dataset.when === m); });
@@ -2094,7 +2104,13 @@
           sh.querySelector('.when-box').style.display = m === 'none' ? 'none' : '';
           sh.querySelector('.td-date').style.display = sh.querySelector('.cal-chk').style.display = m === 'date' ? '' : 'none';
           sh.querySelector('.td-time').style.display = f.timeon.checked ? '' : 'none';
+          var k = f.rk.value; sh.querySelector('.rep-box').style.display = m === 'repeat' ? '' : 'none';
+          Array.prototype.forEach.call(sh.querySelectorAll('[data-rk]'), function (b) { b.classList.toggle('on', b.dataset.rk === k); });
+          Array.prototype.forEach.call(sh.querySelectorAll('[data-rw]'), function (b) { b.classList.toggle('on', b.dataset.rw === f.rw.value); });
+          sh.querySelector('.rep-days').style.display = k === 'w' ? '' : 'none'; sh.querySelector('.rep-mday').style.display = k === 'm' ? '' : 'none';
         };
+        Array.prototype.forEach.call(sh.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { f.rk.value = b.dataset.rk; paint(); }; });
+        Array.prototype.forEach.call(sh.querySelectorAll('[data-rw]'), function (b) { b.onclick = function () { f.rw.value = b.dataset.rw; paint(); }; });
         Array.prototype.forEach.call(sh.querySelectorAll('[data-when]'), function (b) { b.onclick = function () { f.mode.value = b.dataset.when; if (b.dataset.when === 'date' && !f.due.value) f.due.value = today; paint(); }; });
         f.timeon.onchange = function () { if (f.timeon.checked && !f.at.value) f.at.value = pad(Math.min(23, new Date().getHours() + 1)) + ':00'; paint(); };
         paint();
@@ -3094,10 +3110,10 @@
     if (a === 'todo-del') { var tdid = b.dataset.id; return confirmBox('Delete this?', 'It will be removed from all your devices.', 'Delete', true).then(function (y) { if (y) { closeModal(); send('tododel', {id: tdid}, 'Deleted'); } }); }
 
     if (a === 'todoshowdone') { S.showDone = !S.showDone; return render(); }
-    if (a === 'todotick') { var tx = todos().filter(function (x) { return x.id === b.dataset.id; })[0]; if (!tx) return; var was = tdDone(tx); return send('todo', {item: {id: tx.id, text: tx.text, q: tx.q, due: tx.due, at: tx.at || '', daily: !!tx.daily, done: !was}}, was ? '' : tx.daily ? '✅ Done for today!' : '✅ Done!'); }
+    if (a === 'todotick') { var tx = todos().filter(function (x) { return x.id === b.dataset.id; })[0]; if (!tx) return; var was = tdDone(tx); return send('todo', {item: {id: tx.id, text: tx.text, q: tx.q, due: tx.due, at: tx.at || '', daily: tx.daily || '', done: !was}}, was ? '' : tx.daily ? '✅ Done for ' + repWord(tx.daily) + '!' : '✅ Done!'); }
     if (a === 'todo-x') {
       var tz = todos().filter(function (x) { return x.id === b.dataset.id; })[0]; if (!tz) return;
-      if (tz.daily) return confirmBox('Delete this routine?', '"' + tz.text + '" will stop coming back every day.', 'Delete', true).then(function (y) { if (y) send('tododel', {id: tz.id}, 'Deleted'); });
+      if (tz.daily) return confirmBox('Delete this routine?', '"' + tz.text + '" will stop coming back (' + repText(tz.daily).toLowerCase() + ').', 'Delete', true).then(function (y) { if (y) send('tododel', {id: tz.id}, 'Deleted'); });
       return send('tododel', {id: tz.id}, '🗑️ Deleted');
     }
 
@@ -3277,8 +3293,9 @@
       var tid = f.dataset.id, old = tid ? todos().filter(function (x) { return x.id === tid; })[0] : null, qv = (f.querySelector('[name=q]:checked') || {}).value || '1';
       var wm = f.mode.value, wat = wm !== 'none' && f.timeon.checked ? f.at.value || '' : '';
       if (wm === 'date' && !f.due.value) return toast('Pick a date, or choose No date.', 'bad');
-      if (!tid) { LS.set('todoWhen', wm); if (wm === 'date') LS.set('todoOnCal', f.oncal.checked); }   // next new to-do starts the same way
-      closeModal(); return send('todo', {item: {id: tid || undefined, text: txt, notes: f.n.value.trim(), q: qv, due: wm === 'date' ? f.due.value : '', at: wat, daily: wm === 'daily', noCal: wm === 'date' && !f.oncal.checked, done: !!(old && tdDone(old))}}, tid ? 'Saved' : '✅ Added');
+      var wrep = wm !== 'repeat' ? '' : f.rk.value === 'w' ? 'w' + f.rw.value : f.rk.value === 'm' ? 'm' + f.rm.value : '1';
+      if (!tid) { LS.set('todoWhen', wm); if (wm === 'date') LS.set('todoOnCal', f.oncal.checked); if (wrep) LS.set('todoRep', wrep); }   // next new to-do starts the same way
+      closeModal(); return send('todo', {item: {id: tid || undefined, text: txt, notes: f.n.value.trim(), q: qv, due: wm === 'date' ? f.due.value : '', at: wat, daily: wrep, noCal: wm === 'date' && !f.oncal.checked, done: !!(old && tdDone(old))}}, tid ? 'Saved' : '✅ Added');
     }
     if (f.id === 'noteform') {
       ev.preventDefault(); var nt = f.t.value.trim(); if (!nt) return toast('Write something first.', 'bad');

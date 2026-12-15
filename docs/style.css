@@ -934,3 +934,10 @@ html[data-nav=fade]::view-transition-new(page) { animation: .28s var(--ease) bot
 /* v101: the bar updates by itself; calm colour while reconnecting on open */
 .netbar { display: contents; }
 .offline.calm { background: rgba(20,33,61,.72); }
+/* v103: repeating to-dos - every day / week / month */
+.rep-box { margin: 4px 0 8px; }
+.rep-seg { margin-bottom: 8px; }
+.rep-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 8px; }
+.rep-days button { padding: 9px 0; border-radius: 10px; border: 1px solid var(--line, #ddd); background: var(--card, #fff); font-weight: 600; font-size: 13px; color: inherit; }
+.rep-days button.on { background: var(--primary, #E8505B); border-color: var(--primary, #E8505B); color: #fff; }
+.rep-seg button.on { font-weight: 700; }
